@@ -70,7 +70,8 @@ def test_theme_tokens_and_switching_are_present() -> None:
         assert f'id: "{theme_id}"' in js, theme_id
         assert f'"{theme_id}"' in html, theme_id  # early boot script allow-list
 
-    assert 'data-theme="macos"' in html
+    assert 'data-theme="pixel"' in html
+    assert 'DEFAULT_THEME = "pixel"' in js
     assert "localStorage" in html and "localStorage" in js
     assert "ytdlp.theme" in html and "ytdlp.theme" in js
 

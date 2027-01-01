@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-theme="macos">
+<html lang="ru" data-theme="pixel">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,7 +9,7 @@
   <script>
     (function () {
       var allowed = ["macos", "macos-dark", "mint", "sunset", "pixel"];
-      var theme = "macos";
+      var theme = "pixel";
       try {
         var saved = window.localStorage.getItem("ytdlp.theme");
         if (saved && allowed.indexOf(saved) !== -1) theme = saved;
@@ -63,7 +63,7 @@
             <span class="theme-trigger-dot" id="themeTriggerDot" aria-hidden="true"></span>
             <span class="theme-trigger-text">
               <span class="theme-trigger-caption">Тема</span>
-              <span class="theme-trigger-name" id="themeTriggerName">macOS · Светлая</span>
+              <span class="theme-trigger-name" id="themeTriggerName">Пиксель (ретро)</span>
             </span>
             <svg class="icon theme-trigger-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
           </button>

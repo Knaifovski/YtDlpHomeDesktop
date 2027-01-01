@@ -5,7 +5,7 @@
   // Constants and tiny helpers
   // ---------------------------------------------------------------------
   const THEME_KEY = "ytdlp.theme";
-  const DEFAULT_THEME = "macos";
+  const DEFAULT_THEME = "pixel";
   const POLL_INTERVAL_MS = 1000;
   const HISTORY_PAGE = 50;
   const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
@@ -494,7 +494,10 @@
   }
 
   function applyTheme(themeId, { persist = true } = {}) {
-    const theme = THEMES.find((item) => item.id === themeId) || THEMES[0];
+    const theme =
+      THEMES.find((item) => item.id === themeId) ||
+      THEMES.find((item) => item.id === DEFAULT_THEME) ||
+      THEMES[0];
     state.theme = theme.id;
     document.documentElement.setAttribute("data-theme", theme.id);
     if (persist) {
