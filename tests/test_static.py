@@ -72,6 +72,7 @@ def test_theme_tokens_and_switching_are_present() -> None:
 
     assert 'data-theme="pixel"' in html
     assert 'DEFAULT_THEME = "pixel"' in js
+    assert 'getData("text/plain")' in js
     assert "localStorage" in html and "localStorage" in js
     assert "ytdlp.theme" in html and "ytdlp.theme" in js
 

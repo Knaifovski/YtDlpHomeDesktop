@@ -888,7 +888,19 @@
       stageImageFile(file);
       return;
     }
-    if (state.mode === "image" && !editable) {
+    if (editable) return;
+    const text = String(clipboard.getData("text/plain") || "").trim();
+    if (text) {
+      event.preventDefault();
+      if (state.mode === "image") setMode("video");
+      els.urlInput.value = text;
+      setError(els.urlError, null);
+      els.urlInput.focus({ preventScroll: true });
+      els.urlInput.setSelectionRange(text.length, text.length);
+      revealElement(els.urlInput);
+      return;
+    }
+    if (state.mode === "image") {
       setError(
         els.imageError,
         "В буфере нет картинки. Скопируйте изображение (PNG, JPEG, WebP или GIF)."
