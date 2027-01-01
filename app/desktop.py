@@ -75,6 +75,7 @@ class DesktopContext:
             Path(app_data_dir) if app_data_dir is not None else self.config_path.parent
         )
         self._configured = False
+        self._tray_enabled = True
         self._downloads_root = self.default_root
         self._load()
 
@@ -98,12 +99,16 @@ class DesktopContext:
         if isinstance(root_value, str) and root_value.strip():
             self._downloads_root = Path(root_value).expanduser()
         self._configured = bool(data.get("configured"))
+        tray_value = data.get("tray_enabled")
+        if isinstance(tray_value, bool):
+            self._tray_enabled = tray_value
 
     def _save(self) -> None:
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "downloads_root": str(self._downloads_root),
             "configured": bool(self._configured),
+            "tray_enabled": bool(self._tray_enabled),
         }
         temp_path = self.config_path.with_name(self.config_path.name + ".tmp")
         temp_path.write_text(
@@ -119,13 +124,28 @@ class DesktopContext:
     def configured(self) -> bool:
         return self._configured
 
+    @property
+    def tray_enabled(self) -> bool:
+        return self._tray_enabled
+
     def state(self) -> dict[str, Any]:
         return {
             "enabled": True,
             "configured": self._configured,
             "downloads_root": str(self._downloads_root),
             "default_root": str(self.default_root),
+            "tray_enabled": self._tray_enabled,
         }
+
+    def set_tray_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Persist whether closing the window hides it to the system tray."""
+
+        self._tray_enabled = bool(enabled)
+        try:
+            self._save()
+        except OSError as exc:
+            raise DesktopError("Не удалось сохранить настройки приложения.", 409) from exc
+        return self.state()
 
     def ensure_root(self) -> Path:
         """Create and verify the configured downloads root."""

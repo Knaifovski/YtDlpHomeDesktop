@@ -304,6 +304,16 @@
     themeTriggerName: $("#themeTriggerName"),
     themeMenu: $("#themeMenu"),
     desktopFolderBtn: $("#desktopFolderBtn"),
+    desktopPrefsBtn: $("#desktopPrefsBtn"),
+    desktopPrefsModal: $("#desktopPrefsModal"),
+    desktopTrayRow: $("#desktopTrayRow"),
+    desktopTrayToggle: $("#desktopTrayToggle"),
+    desktopAutostartRow: $("#desktopAutostartRow"),
+    desktopAutostartToggle: $("#desktopAutostartToggle"),
+    desktopAutostartHint: $("#desktopAutostartHint"),
+    desktopPrefsError: $("#desktopPrefsError"),
+    desktopPrefsCloseBtn: $("#desktopPrefsCloseBtn"),
+    desktopPrefsDoneBtn: $("#desktopPrefsDoneBtn"),
     urlField: $("#urlField"),
     urlInput: $("#urlInput"),
     urlError: $("#urlError"),
@@ -423,9 +433,12 @@
       configured: true,
       downloadsRoot: "",
       defaultRoot: "",
+      trayEnabled: true,
+      autostart: { supported: false, enabled: false },
     },
     desktopSetup: { selectedPath: null, busy: false },
     desktopFolder: { selectedPath: null, busy: false },
+    desktopPrefs: { trayBusy: false, autostartBusy: false },
   };
 
   // ---------------------------------------------------------------------
@@ -598,6 +611,12 @@
     if (backdrop === els.browseModal) state.browse.requestId += 1;
     if (backdrop === els.desktopSetupModal) return;
     if (backdrop === els.desktopFolderModal && state.desktopFolder.busy) return;
+    if (
+      backdrop === els.desktopPrefsModal &&
+      (state.desktopPrefs.trayBusy || state.desktopPrefs.autostartBusy)
+    ) {
+      return;
+    }
     closeModal(backdrop);
   }
 
@@ -634,6 +653,7 @@
     els.browseModal,
     els.confirmModal,
     els.desktopFolderModal,
+    els.desktopPrefsModal,
   ]) {
     backdrop.addEventListener("mousedown", (event) => {
       if (event.target === backdrop) tryCloseModal(backdrop);
@@ -1837,8 +1857,11 @@
       configured: Boolean(data.configured),
       downloadsRoot: data.downloads_root || "",
       defaultRoot: data.default_root || state.desktop.defaultRoot,
+      trayEnabled: data.tray_enabled !== false,
+      autostart: data.autostart || state.desktop.autostart || { supported: false, enabled: false },
     };
     if (els.desktopFolderBtn) els.desktopFolderBtn.hidden = false;
+    if (els.desktopPrefsBtn) els.desktopPrefsBtn.hidden = false;
   }
 
   async function loadDesktopState() {
@@ -1982,6 +2005,85 @@
       state.desktopFolder.busy = false;
       syncDesktopFolderModal();
       setError(els.desktopFolderError, error.message || "Не удалось изменить папку загрузок.");
+    }
+  }
+
+  function syncDesktopPrefsModal() {
+    if (!els.desktopTrayToggle || !els.desktopAutostartToggle) return;
+    const autostart = state.desktop.autostart || { supported: false, enabled: false };
+    els.desktopTrayToggle.checked = Boolean(state.desktop.trayEnabled);
+    els.desktopTrayToggle.disabled = state.desktopPrefs.trayBusy;
+    els.desktopAutostartToggle.checked = Boolean(autostart.enabled);
+    els.desktopAutostartToggle.disabled =
+      state.desktopPrefs.autostartBusy || !autostart.supported;
+    if (els.desktopAutostartRow) {
+      els.desktopAutostartRow.classList.toggle("is-disabled", !autostart.supported);
+    }
+    if (els.desktopAutostartHint) {
+      els.desktopAutostartHint.textContent = autostart.supported
+        ? "Приложение запустится свёрнутым в трей."
+        : "Доступно только в собранном приложении.";
+    }
+    const busy = state.desktopPrefs.trayBusy || state.desktopPrefs.autostartBusy;
+    if (els.desktopPrefsCloseBtn) els.desktopPrefsCloseBtn.disabled = busy;
+    if (els.desktopPrefsDoneBtn) els.desktopPrefsDoneBtn.disabled = busy;
+  }
+
+  function openDesktopPrefsModal() {
+    if (!state.desktop.enabled) return;
+    state.desktopPrefs = { trayBusy: false, autostartBusy: false };
+    setError(els.desktopPrefsError, null);
+    syncDesktopPrefsModal();
+    openModal(els.desktopPrefsModal, els.desktopTrayToggle);
+  }
+
+  async function updateDesktopTray(enabled) {
+    if (state.desktopPrefs.trayBusy) return;
+    state.desktopPrefs.trayBusy = true;
+    setError(els.desktopPrefsError, null);
+    syncDesktopPrefsModal();
+    try {
+      const data = await api("/api/desktop/tray", {
+        method: "PUT",
+        body: { enabled },
+      });
+      applyDesktopState(data);
+      state.desktopPrefs.trayBusy = false;
+      syncDesktopPrefsModal();
+      showToast(
+        enabled
+          ? "Закрытие окна сворачивает приложение в трей."
+          : "Приложение будет закрываться вместе с окном.",
+        "success"
+      );
+    } catch (error) {
+      state.desktopPrefs.trayBusy = false;
+      syncDesktopPrefsModal();
+      setError(els.desktopPrefsError, error.message || "Не удалось сохранить настройку.");
+    }
+  }
+
+  async function updateDesktopAutostart(enabled) {
+    if (state.desktopPrefs.autostartBusy) return;
+    state.desktopPrefs.autostartBusy = true;
+    setError(els.desktopPrefsError, null);
+    syncDesktopPrefsModal();
+    try {
+      const data = await api("/api/desktop/autostart", {
+        method: "PUT",
+        body: { enabled },
+      });
+      applyDesktopState(data);
+      state.desktopPrefs.autostartBusy = false;
+      syncDesktopPrefsModal();
+      showToast(
+        enabled ? "Автозапуск включён." : "Автозапуск выключен.",
+        "success"
+      );
+    } catch (error) {
+      state.desktopPrefs.autostartBusy = false;
+      syncDesktopPrefsModal();
+      setError(els.desktopPrefsError, error.message || "Не удалось сохранить настройку.");
     }
   }
 
@@ -2160,6 +2262,17 @@
     els.desktopFolderSaveBtn.addEventListener("click", saveDesktopFolder);
     els.desktopFolderCancelBtn.addEventListener("click", () => tryCloseModal(els.desktopFolderModal));
     els.desktopFolderCloseBtn.addEventListener("click", () => tryCloseModal(els.desktopFolderModal));
+
+    // Desktop preferences: tray and autostart
+    els.desktopPrefsBtn.addEventListener("click", openDesktopPrefsModal);
+    els.desktopTrayToggle.addEventListener("change", () => {
+      updateDesktopTray(els.desktopTrayToggle.checked);
+    });
+    els.desktopAutostartToggle.addEventListener("change", () => {
+      updateDesktopAutostart(els.desktopAutostartToggle.checked);
+    });
+    els.desktopPrefsDoneBtn.addEventListener("click", () => tryCloseModal(els.desktopPrefsModal));
+    els.desktopPrefsCloseBtn.addEventListener("click", () => tryCloseModal(els.desktopPrefsModal));
   }
 
   // ---------------------------------------------------------------------

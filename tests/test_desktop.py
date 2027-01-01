@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import os
+import plistlib
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -84,6 +89,214 @@ def test_desktop_endpoints_disabled_in_server_mode(client):
     assert client.get("/api/desktop").status_code == 404
     assert client.put("/api/desktop/root", json={"path": "/tmp/x"}).status_code == 404
     assert client.post("/api/desktop/complete").status_code == 404
+    assert client.put("/api/desktop/tray", json={"enabled": False}).status_code == 404
+    assert client.put("/api/desktop/autostart", json={"enabled": True}).status_code == 404
+
+
+def test_desktop_context_tray_setting_persists(tmp_path):
+    config_path = tmp_path / "config.json"
+    context = DesktopContext(config_path, tmp_path / "default")
+    assert context.tray_enabled is True
+    assert context.state()["tray_enabled"] is True
+
+    state = context.set_tray_enabled(False)
+    assert state["tray_enabled"] is False
+    reloaded = DesktopContext(config_path, tmp_path / "default")
+    assert reloaded.tray_enabled is False
+
+    config_path.write_text('{"tray_enabled": "no"}', encoding="utf-8")
+    fallback = DesktopContext(config_path, tmp_path / "default")
+    assert fallback.tray_enabled is True
+
+
+class _FakeKey:
+    def __init__(self, store: dict, path: str) -> None:
+        self.store = store
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        return False
+
+
+class _FakeWinreg:
+    HKEY_CURRENT_USER = object()
+    KEY_SET_VALUE = 2
+    REG_SZ = 1
+
+    def __init__(self) -> None:
+        self.store: dict[tuple[str, str], tuple[str, int]] = {}
+
+    def CreateKeyEx(self, _root, path, _reserved, _access):
+        return _FakeKey(self.store, path)
+
+    def OpenKey(self, _root, path, _reserved=0, _access=0):
+        return _FakeKey(self.store, path)
+
+    def SetValueEx(self, key, name, _reserved, kind, value):
+        self.store[(key.path, name)] = (value, kind)
+
+    def QueryValueEx(self, key, name):
+        try:
+            return self.store[(key.path, name)]
+        except KeyError as exc:
+            raise FileNotFoundError(name) from exc
+
+    def DeleteValue(self, key, name):
+        try:
+            del self.store[(key.path, name)]
+        except KeyError as exc:
+            raise FileNotFoundError(name) from exc
+
+
+def test_autostart_macos_plist(tmp_path, monkeypatch):
+    from desktop import autostart
+
+    command = [
+        "/Applications/YtDlpHomeDesktop.app/Contents/MacOS/YtDlpHomeDesktop",
+        "--minimized",
+    ]
+    monkeypatch.setattr(autostart, "current_command", lambda: command)
+    home = tmp_path / "home"
+
+    assert autostart.supported("darwin") is True
+    assert autostart.is_enabled("darwin", home) is False
+    autostart.enable("darwin", home)
+
+    plist_path = autostart.launch_agent_path(home)
+    assert plist_path.is_file()
+    payload = plistlib.loads(plist_path.read_bytes())
+    assert payload["Label"] == autostart.APP_LABEL
+    assert payload["ProgramArguments"] == command
+    assert payload["RunAtLoad"] is True
+    assert autostart.is_enabled("darwin", home) is True
+    assert autostart.state("darwin", home) == {"supported": True, "enabled": True}
+
+    autostart.disable("darwin", home)
+    assert autostart.is_enabled("darwin", home) is False
+    autostart.disable("darwin", home)
+
+
+def test_autostart_windows_registry(monkeypatch):
+    from desktop import autostart
+
+    command = [r"C:\Program Files\YtDlpHomeDesktop\YtDlpHomeDesktop.exe", "--minimized"]
+    monkeypatch.setattr(autostart, "current_command", lambda: command)
+    fake = _FakeWinreg()
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+
+    assert autostart.supported("win32") is True
+    autostart.enable("win32")
+    value, kind = fake.store[(autostart.RUN_KEY, autostart.RUN_VALUE)]
+    assert kind == fake.REG_SZ
+    assert value == subprocess.list2cmdline(command)
+    assert autostart.is_enabled("win32") is True
+
+    autostart.disable("win32")
+    assert autostart.is_enabled("win32") is False
+    autostart.disable("win32")
+
+
+def test_autostart_unavailable_in_dev(tmp_path, monkeypatch):
+    from desktop import autostart
+
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert autostart.current_command() is None
+    assert autostart.supported("darwin") is False
+    with pytest.raises(autostart.AutostartError):
+        autostart.enable("darwin", tmp_path)
+
+
+def test_desktop_tray_and_autostart_endpoints(env, tmp_path, monkeypatch):
+    from desktop import autostart
+
+    application, context = make_desktop_app(tmp_path, env)
+
+    class FakeTray:
+        def __init__(self) -> None:
+            self.calls: list[bool] = []
+
+        def set_enabled(self, enabled: bool) -> None:
+            self.calls.append(enabled)
+
+    tray = FakeTray()
+    application.state.tray = tray
+    with TestClient(application) as client:
+        initial = client.get("/api/desktop").json()
+        assert initial["tray_enabled"] is True
+        assert initial["autostart"] == {"supported": False, "enabled": False}
+
+        updated = client.put("/api/desktop/tray", json={"enabled": False})
+        assert updated.status_code == 200
+        assert updated.json()["tray_enabled"] is False
+        assert tray.calls == [False]
+        assert context.tray_enabled is False
+
+        calls: list[bool] = []
+        monkeypatch.setattr(autostart, "enable", lambda *a, **k: calls.append(True))
+        monkeypatch.setattr(autostart, "disable", lambda *a, **k: calls.append(False))
+        monkeypatch.setattr(
+            autostart, "state", lambda *a, **k: {"supported": True, "enabled": True}
+        )
+        response = client.put("/api/desktop/autostart", json={"enabled": True})
+        assert response.status_code == 200
+        assert response.json()["autostart"] == {"supported": True, "enabled": True}
+        assert calls == [True]
+
+    reloaded = DesktopContext(context.config_path, tmp_path / "default-downloads")
+    assert reloaded.tray_enabled is False
+
+
+def test_desktop_autostart_reports_unavailable_in_dev(env, tmp_path, monkeypatch):
+    from desktop import autostart
+
+    application, _context = make_desktop_app(tmp_path, env)
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    with TestClient(application) as client:
+        response = client.put("/api/desktop/autostart", json={"enabled": True})
+        assert response.status_code == 409
+        assert "собранном приложении" in response.json()["detail"]
+
+
+def test_single_instance_guard():
+    from desktop.instance import SingleInstance
+    from desktop.launcher import find_free_port
+
+    port = find_free_port()
+    first = SingleInstance(port=port)
+    second = SingleInstance(port=port)
+    assert first.acquire() is True
+    try:
+        assert second.acquire() is False
+        shown = threading.Event()
+        first.serve(shown.set)
+        assert second.notify_existing(timeout=2.0) is True
+        assert shown.wait(timeout=2.0)
+    finally:
+        second.close()
+        first.close()
+
+
+def test_launcher_flags_and_close_behavior():
+    from desktop.launcher import should_hide_on_close, start_minimized
+
+    assert start_minimized([]) is False
+    assert start_minimized(["--minimized"]) is True
+    assert should_hide_on_close(True, True, False) is True
+    assert should_hide_on_close(False, True, False) is False
+    assert should_hide_on_close(True, False, False) is False
+    assert should_hide_on_close(True, True, True) is False
+
+
+def test_system_tray_unsupported_platform_noop(tmp_path):
+    from desktop.tray import SystemTray
+
+    tray = SystemTray(lambda: None, lambda: None, tmp_path, platform_name="linux")
+    assert tray.supported is False
+    tray.set_enabled(True)
+    assert tray.enabled is False
 
 
 def test_desktop_first_run_complete_flow(env, tmp_path):

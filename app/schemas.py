@@ -152,6 +152,14 @@ class DesktopRootUpdate(BaseModel):
     path: str
 
 
+class DesktopTrayUpdate(BaseModel):
+    enabled: bool
+
+
+class DesktopAutostartUpdate(BaseModel):
+    enabled: bool
+
+
 class ImageCreate(BaseModel):
     location_id: int
     data_base64: str

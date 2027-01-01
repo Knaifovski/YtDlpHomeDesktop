@@ -1,9 +1,12 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.pytype/
 .coverage
 htmlcov/
 
@@ -11,9 +14,14 @@ htmlcov/
 .venv/
 .venv-desktop/
 venv/
+.python-version
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
 
 # Local configuration and runtime data
-.env
 data/
 downloads/
 *.db
@@ -21,15 +29,25 @@ downloads/
 *.db-wal
 .tmp-test/
 
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+
 # Desktop build artifacts
 desktop/vendor/
-desktop/assets/icon.png
-desktop/assets/icon.ico
-desktop/assets/icon.icns
+desktop/assets/
 build/
 dist/
 
 # Editors and OS
 .DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
 .idea/
 .vscode/
+.history/

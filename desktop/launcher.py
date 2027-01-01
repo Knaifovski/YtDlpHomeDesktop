@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 
 from app.desktop import APP_NAME, DesktopContext, DesktopError
+from desktop.instance import SingleInstance
+from desktop.tray import SystemTray, run_on_main
 
 WINDOW_TITLE = APP_NAME
 HOST = "127.0.0.1"
@@ -27,12 +29,33 @@ def _exe(name: str) -> str:
     return f"{name}.exe" if sys.platform.startswith("win") else name
 
 
+def start_minimized(argv: list[str] | None = None) -> bool:
+    args = sys.argv[1:] if argv is None else argv
+    return "--minimized" in args
+
+
+def should_hide_on_close(tray_enabled: bool, tray_active: bool, quitting: bool) -> bool:
+    return bool(tray_enabled and tray_active and not quitting)
+
+
+def _resource_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parent
+
+
 def vendor_dir() -> Path:
     """Return the directory with bundled yt-dlp/ffmpeg/ffprobe/deno binaries."""
 
+    return _resource_dir() / "vendor"
+
+
+def assets_dir() -> Path:
+    """Return the directory with generated icon assets."""
+
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        return Path(sys._MEIPASS) / "vendor"
-    return Path(__file__).resolve().parent / "vendor"
+        return Path(sys._MEIPASS) / "assets"
+    return Path(__file__).resolve().parent / "assets"
 
 
 def prepare_environment(
@@ -164,44 +187,127 @@ def _show_fatal(message: str) -> None:
         pass
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    minimized = start_minimized(argv)
+    instance = SingleInstance()
+    if not instance.acquire():
+        instance.notify_existing()
+        return 0
+
     context = DesktopContext.for_current_user()
+    server: LocalServer | None = None
+    tray: SystemTray | None = None
     try:
-        context.ensure_root()
-    except DesktopError as exc:
-        _show_fatal(exc.message)
-        return 1
-    prepare_environment(context)
+        try:
+            context.ensure_root()
+        except DesktopError as exc:
+            _show_fatal(exc.message)
+            return 1
+        prepare_environment(context)
 
-    # Import after environment setup: app.main builds the module-level app
-    # from Settings.from_env() at import time.
-    from app.main import app  # noqa: PLC0415
+        # Import after environment setup: app.main builds the module-level app
+        # from Settings.from_env() at import time.
+        from app.main import app  # noqa: PLC0415
 
-    app.state.desktop = context
-    port = find_free_port()
-    server = LocalServer(app, port)
-    try:
-        server.start()
-    except Exception as exc:  # pragma: no cover - startup failure path
-        _show_fatal(f"Не удалось запустить локальный сервер: {exc}")
-        return 1
+        app.state.desktop = context
+        port = find_free_port()
+        server = LocalServer(app, port)
 
-    import webview  # noqa: PLC0415
+        windows: dict[str, object] = {}
+        quitting = {"value": False}
 
-    url = f"http://{HOST}:{port}/"
-    try:
-        webview.create_window(
+        def show_window() -> None:
+            def _show() -> None:
+                window = windows.get("window")
+                if window is None:
+                    return
+                try:
+                    window.show()
+                except Exception:
+                    pass
+                try:
+                    window.restore()
+                except Exception:
+                    pass
+                if sys.platform == "darwin":
+                    try:
+                        from AppKit import NSApplication  # noqa: PLC0415
+
+                        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+                    except Exception:
+                        pass
+
+            run_on_main(_show)
+
+        def quit_app() -> None:
+            quitting["value"] = True
+
+            def _quit() -> None:
+                window = windows.get("window")
+                if window is not None:
+                    try:
+                        window.destroy()
+                    except Exception:
+                        pass
+
+            run_on_main(_quit)
+
+        tray = SystemTray(show_window, quit_app, assets_dir())
+        app.state.tray = tray
+        if context.tray_enabled:
+            try:
+                tray.set_enabled(True)
+            except Exception as exc:  # pragma: no cover - platform failure
+                print(f"{APP_NAME}: не удалось включить трей: {exc}", file=sys.stderr)
+
+        try:
+            server.start()
+        except Exception as exc:  # pragma: no cover - startup failure path
+            _show_fatal(f"Не удалось запустить локальный сервер: {exc}")
+            return 1
+
+        import webview  # noqa: PLC0415
+
+        url = f"http://{HOST}:{port}/"
+        tray_available = tray.enabled
+        start_hidden = minimized and context.tray_enabled and tray_available
+        window = webview.create_window(
             WINDOW_TITLE,
             url,
             width=WINDOW_WIDTH,
             height=WINDOW_HEIGHT,
             min_size=WINDOW_MIN_SIZE,
             js_api=DesktopBridge(),
+            hidden=start_hidden,
         )
+        windows["window"] = window
+
+        def on_closing():
+            if should_hide_on_close(
+                context.tray_enabled,
+                tray is not None and tray.enabled,
+                quitting["value"],
+            ):
+                try:
+                    window.hide()
+                except Exception:
+                    pass
+                return False
+            return True
+
+        window.events.closing += on_closing
+        instance.serve(show_window)
         webview.start()
+        return 0
     finally:
-        server.stop()
-    return 0
+        if tray is not None:
+            try:
+                tray.set_enabled(False)
+            except Exception:
+                pass
+        if server is not None:
+            server.stop()
+        instance.close()
 
 
 if __name__ == "__main__":

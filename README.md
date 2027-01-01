@@ -4,19 +4,22 @@
 
 Загрузки идут из сети компьютера, поэтому VPN на компьютере решает вопрос доступности YouTube.
 
-Документация: [требования](requirements.md), [решения](decisions.md).
+Документация: [требования](desktop/docs/requirements.md), [решения](desktop/docs/decisions.md), [сторонние компоненты и лицензии](THIRD_PARTY_NOTICES.md).
 
 ## Структура
 
 - `app/` — Python-бэкенд и статический интерфейс: FastAPI, SQLite-очередь, локации, история, угловая очередь, картинки из буфера, темы; `app/desktop.py` и `app/api/desktop.py` — десктоп-контекст и desktop-only API.
-- `desktop/launcher.py` — запуск локального Uvicorn на `127.0.0.1:<свободный порт>` и окна pywebview; JS-API `choose_folder` для нативного выбора папки.
+- `desktop/launcher.py` — запуск локального Uvicorn на `127.0.0.1:<свободный порт>` и окна pywebview; JS-API `choose_folder` для нативного выбора папки; флаг `--minimized`.
+- `desktop/tray.py` — нативный значок в трее (macOS `NSStatusBar`, Windows `Shell_NotifyIconW`) с меню «Открыть»/«Выход».
+- `desktop/autostart.py` — автозапуск при входе в систему (LaunchAgent на macOS, `HKCU\...\Run` на Windows); доступен только в собранном приложении.
+- `desktop/instance.py` — single-instance защита: повторный запуск показывает окно уже работающего приложения.
 - `desktop/__main__.py` — запуск в разработке: `python -m desktop`.
 - `desktop/fetch_vendor.py` — скачивание бинарников `yt-dlp`, `ffmpeg`, `ffprobe`, `deno` в `desktop/vendor/` с проверкой SHA-256.
 - `desktop/make_icon.py` — генерация `desktop/assets/icon.png`, `icon.ico`, `icon.icns` без Pillow и iconutil.
 - `desktop/ytdlp_home.spec` — спека PyInstaller.
 - `desktop/build_macos.sh`, `desktop/build_windows.ps1` — сборка приложения.
 - `desktop/requirements-desktop.txt` — зависимости приложения; `requirements-dev.txt` — зависимости для тестов.
-- `desktop/docs/` — эта документация.
+- `desktop/docs/` — требования и принятые решения.
 
 ## Запуск и сборка
 
@@ -67,6 +70,7 @@ uv pip install --python .venv-desktop/bin/python -r requirements-dev.txt
 - **Данные:** SQLite, `config.json` и кэш Deno — в каталоге данных приложения (`~/Library/Application Support/YtDlpHomeDesktop` на macOS, `%LOCALAPPDATA%\YtDlpHomeDesktop` на Windows). Внутри выбранной папки действуют локации, «Обзор», `.ytdlp-tmp` и защита путей.
 - **Локальный сервер:** слушает только `127.0.0.1` на случайном свободном порту; в интерфейсе доступны история, угловая очередь, картинки из буфера и темы.
 - **Бинарники:** версии зафиксированы в `desktop/fetch_vendor.py`; обновление — правка версии/URL/SHA-256 и пересборка. Кнопка обновления `yt-dlp` внутри приложения — вне первой версии.
+- **Трей и закрытие окна:** трей включён по умолчанию — закрытие окна сворачивает приложение в трей (загрузки продолжаются), выход — через меню трея или ⌘Q на macOS. Переключатель «Сворачивать в трей при закрытии окна» и «Запускать при входе в систему» — в кнопке «Настройки» в шапке. Автозапуск стартует приложение свёрнутым в трей и настраивается только в собранной версии; в dev-режиме переключатель недоступен.
 - **Артефакты:** `desktop/vendor/`, `desktop/assets/icon.*`, `build/`, `dist/`, `.venv-desktop/` в Git не попадают.
 
 ## Чек-лист проверки после сборки
@@ -75,3 +79,4 @@ uv pip install --python .venv-desktop/bin/python -r requirements-dev.txt
 2. Смена папки: предупреждение, локации очищены, история сохранена; при активной загрузке — ошибка.
 3. Локации и «Обзор», загрузка видео/аудио (YouTube — при доступе к нему на компьютере), картинка из буфера (`Ctrl+V`/`⌘V`), темы, история и угловая очередь, перезапуск приложения.
 4. На Windows 11 x64 — тот же сценарий после сборки `desktop\build_windows.ps1`.
+5. Трей и автозапуск: закрыть окно (сворачивается в трей), «Открыть» из меню трея, «Выход»; в «Настройках» выключить/включить трей и автозапуск, проверить запуск свёрнутым после перезахода в систему (Windows: значение в `HKCU\...\Run`, macOS: `~/Library/LaunchAgents/com.ytdlphomedesktop.plist`).

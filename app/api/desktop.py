@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
+from desktop import autostart
+
 from ..desktop import DesktopContext, DesktopError
-from ..schemas import DesktopRootUpdate
+from ..schemas import (
+    DesktopAutostartUpdate,
+    DesktopRootUpdate,
+    DesktopTrayUpdate,
+)
 
 router = APIRouter(prefix="/api/desktop", tags=["desktop"])
 
@@ -17,16 +23,22 @@ def _context(request: Request) -> DesktopContext:
     return context
 
 
+def _payload(context: DesktopContext) -> dict:
+    data = context.state()
+    data["autostart"] = autostart.state()
+    return data
+
+
 @router.get("")
 def desktop_state(request: Request) -> dict:
-    return _context(request).state()
+    return _payload(_context(request))
 
 
 @router.put("/root")
 def desktop_set_root(payload: DesktopRootUpdate, request: Request) -> dict:
     context = _context(request)
     try:
-        return context.set_root(
+        context.set_root(
             payload.path,
             storage=request.app.state.storage,
             db=request.app.state.db,
@@ -34,12 +46,43 @@ def desktop_set_root(payload: DesktopRootUpdate, request: Request) -> dict:
         )
     except DesktopError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _payload(context)
 
 
 @router.post("/complete")
 def desktop_complete_setup(request: Request) -> dict:
     context = _context(request)
     try:
-        return context.complete_setup()
+        context.complete_setup()
     except DesktopError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _payload(context)
+
+
+@router.put("/tray")
+def desktop_set_tray(payload: DesktopTrayUpdate, request: Request) -> dict:
+    context = _context(request)
+    try:
+        context.set_tray_enabled(payload.enabled)
+    except DesktopError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    tray = getattr(request.app.state, "tray", None)
+    if tray is not None:
+        try:
+            tray.set_enabled(payload.enabled)
+        except Exception:
+            pass
+    return _payload(context)
+
+
+@router.put("/autostart")
+def desktop_set_autostart(payload: DesktopAutostartUpdate, request: Request) -> dict:
+    context = _context(request)
+    try:
+        if payload.enabled:
+            autostart.enable()
+        else:
+            autostart.disable()
+    except autostart.AutostartError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _payload(context)

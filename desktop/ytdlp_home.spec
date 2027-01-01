@@ -10,12 +10,18 @@ ROOT = Path(SPECPATH).parent
 VENDOR = ROOT / "desktop" / "vendor"
 ASSETS = ROOT / "desktop" / "assets"
 
-datas = [(str(ROOT / "app" / "static"), "app/static")]
+datas = [
+    (str(ROOT / "app" / "static"), "app/static"),
+    (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
+    (str(ROOT / "licenses"), "licenses"),
+]
 datas += collect_data_files("webview")
 if VENDOR.is_dir():
     datas.append((str(VENDOR), "vendor"))
-if (ASSETS / "icon.png").is_file():
-    datas.append((str(ASSETS / "icon.png"), "assets"))
+for asset_name in ("icon.png", "icon.ico"):
+    asset_path = ASSETS / asset_name
+    if asset_path.is_file():
+        datas.append((str(asset_path), "assets"))
 
 hiddenimports = collect_submodules("uvicorn") + collect_submodules("webview")
 if sys.platform == "darwin":

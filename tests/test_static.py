@@ -114,6 +114,11 @@ def test_required_ui_copy_and_controls_exist() -> None:
         'id="desktopFolderModal"',
         'id="desktopSetupPath"',
         'id="desktopFolderPath"',
+        'id="desktopPrefsBtn" hidden',
+        'id="desktopPrefsModal"',
+        'id="desktopTrayToggle"',
+        'id="desktopAutostartToggle"',
+        'id="desktopAutostartHint"',
     ]:
         assert needle in html, needle
     for needle in [
@@ -130,6 +135,11 @@ def test_required_ui_copy_and_controls_exist() -> None:
         "Повторить",
         "Закрыть",
         "Отменить",
+        "Настройки приложения",
+        "Сворачивать в трей при закрытии окна",
+        "Запускать при входе в систему",
+        "Приложение запустится свёрнутым в трей.",
+        "Доступно только в собранном приложении.",
     ]:
         assert needle in (html + js), needle
     assert 'id="activeList"' not in html
@@ -138,6 +148,8 @@ def test_required_ui_copy_and_controls_exist() -> None:
     assert '/api/images' in js
     assert "/dismiss" in js
     assert "/api/desktop" in js
+    assert "/api/desktop/tray" in js
+    assert "/api/desktop/autostart" in js
     assert "pywebviewready" in js
     assert "Настройка YtDlpHomeDesktop" in html
     assert "После смены папки список локаций будет очищен" in html

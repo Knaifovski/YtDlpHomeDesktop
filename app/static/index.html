@@ -39,6 +39,7 @@
     <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-3M4 4v4h4M4 13a8 8 0 0 0 14.6 3M20 20v-4h-4"/></symbol>
     <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v6m-3-3h6"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M4.2 7.5l2.1 1.2M17.7 15.3l2.1 1.2M4.2 16.5l2.1-1.2M17.7 8.7l2.1-1.2"/></symbol>
   </svg>
 
   <div class="app-shell" id="appShell">
@@ -53,6 +54,9 @@
       <div class="topbar-actions">
         <button type="button" class="btn btn-ghost btn-small desktop-settings-btn" id="desktopFolderBtn" hidden>
           <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>Папка загрузок</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-small desktop-settings-btn" id="desktopPrefsBtn" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-gear"></use></svg><span>Настройки</span>
         </button>
         <div class="theme-picker">
           <button type="button" class="theme-trigger" id="themeTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="themeMenu" aria-label="Выбрать тему оформления">
@@ -331,6 +335,39 @@
       <div class="modal-foot">
         <button type="button" class="btn btn-ghost" id="desktopFolderCancelBtn">Отмена</button>
         <button type="button" class="btn btn-primary" id="desktopFolderSaveBtn" disabled>Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Настройки настольного приложения: трей и автозапуск -->
+  <div class="modal-backdrop" id="desktopPrefsModal" hidden>
+    <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="desktopPrefsTitle" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="desktopPrefsTitle">Настройки приложения</h2>
+        <button type="button" class="icon-btn" id="desktopPrefsCloseBtn" aria-label="Закрыть настройки приложения">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <label class="pref-row" id="desktopTrayRow">
+          <span class="pref-text">
+            <span class="pref-title">Сворачивать в трей при закрытии окна</span>
+            <span class="field-hint">Загрузки продолжатся, а открыть окно снова можно из значка в трее.</span>
+          </span>
+          <input type="checkbox" class="switch-input" id="desktopTrayToggle" role="switch" aria-label="Сворачивать в трей при закрытии окна">
+        </label>
+        <label class="pref-row" id="desktopAutostartRow">
+          <span class="pref-text">
+            <span class="pref-title">Запускать при входе в систему</span>
+            <span class="field-hint" id="desktopAutostartHint">Приложение запустится свёрнутым в трей.</span>
+          </span>
+          <input type="checkbox" class="switch-input" id="desktopAutostartToggle" role="switch" aria-label="Запускать при входе в систему">
+        </label>
+        <p class="field-error" id="desktopPrefsError" role="alert" hidden></p>
+      </div>
+      <div class="modal-foot">
+        <span class="modal-foot-spacer"></span>
+        <button type="button" class="btn btn-primary" id="desktopPrefsDoneBtn">Готово</button>
       </div>
     </div>
   </div>
