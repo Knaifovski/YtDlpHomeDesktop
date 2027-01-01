@@ -1,0 +1,1 @@
+"""YtDlpForHomeServer application package."""

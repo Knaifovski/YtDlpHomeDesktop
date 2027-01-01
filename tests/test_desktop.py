@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.desktop import (
+    CONFIG_FILENAME,
+    DesktopContext,
+    app_data_dir,
+    default_downloads_root,
+)
+from app.main import create_app
+
+
+def make_desktop_app(tmp_path: Path, env) -> tuple:
+    config_dir = tmp_path / "appdata"
+    default_root = tmp_path / "default-downloads"
+    context = DesktopContext(config_dir / CONFIG_FILENAME, default_root)
+    settings = Settings(
+        downloads_dir=context.downloads_root,
+        data_dir=env.data_dir,
+        ytdlp_bin=env.settings.ytdlp_bin,
+        cleanup_interval_seconds=3600,
+        progress_update_interval=0.0,
+    )
+    application = create_app(settings)
+    application.state.desktop = context
+    return application, context
+
+
+def test_settings_from_env_reads_binary_overrides(monkeypatch, tmp_path):
+    monkeypatch.setenv("DOWNLOADS_DIR", str(tmp_path / "dl"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("YTDLP_BIN", "/opt/vendor/yt-dlp")
+    monkeypatch.setenv("FFMPEG_LOCATION", "/opt/vendor")
+    settings = Settings.from_env()
+    assert settings.downloads_dir == tmp_path / "dl"
+    assert settings.data_dir == tmp_path / "data"
+    assert settings.ytdlp_bin == "/opt/vendor/yt-dlp"
+    assert settings.ffmpeg_location == "/opt/vendor"
+
+    monkeypatch.setenv("YTDLP_BIN", "  ")
+    monkeypatch.setenv("FFMPEG_LOCATION", "")
+    settings = Settings.from_env()
+    assert settings.ytdlp_bin == "yt-dlp"
+    assert settings.ffmpeg_location is None
+
+
+def test_app_data_dir_per_platform(tmp_path):
+    home = tmp_path / "home"
+    assert app_data_dir("darwin", home=home, env={}) == (
+        home / "Library" / "Application Support" / "YtDlpHomeDesktop"
+    )
+    assert app_data_dir("win32", home=home, env={"LOCALAPPDATA": str(tmp_path / "Local")}) == (
+        tmp_path / "Local" / "YtDlpHomeDesktop"
+    )
+    assert app_data_dir("linux", home=home, env={}) == (
+        home / ".local" / "share" / "YtDlpHomeDesktop"
+    )
+    assert app_data_dir("linux", home=home, env={"XDG_DATA_HOME": str(tmp_path / "xdg")}) == (
+        tmp_path / "xdg" / "YtDlpHomeDesktop"
+    )
+    assert default_downloads_root(home) == home / "Downloads" / "YtDlpHomeDesktop"
+
+
+def test_desktop_context_ignores_corrupt_config(tmp_path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text("{not json", encoding="utf-8")
+    context = DesktopContext(config_path, tmp_path / "default")
+    assert context.configured is False
+    assert context.downloads_root == tmp_path / "default"
+
+    # Relative configured paths are rejected on write, and bad values are ignored.
+    config_path.write_text('{"downloads_root": 5, "configured": "yes"}', encoding="utf-8")
+    context = DesktopContext(config_path, tmp_path / "default")
+    assert context.configured is True
+    assert context.downloads_root == tmp_path / "default"
+
+
+def test_desktop_endpoints_disabled_in_server_mode(client):
+    assert client.get("/api/desktop").status_code == 404
+    assert client.put("/api/desktop/root", json={"path": "/tmp/x"}).status_code == 404
+    assert client.post("/api/desktop/complete").status_code == 404
+
+
+def test_desktop_first_run_complete_flow(env, tmp_path):
+    application, context = make_desktop_app(tmp_path, env)
+    with TestClient(application) as client:
+        state = client.get("/api/desktop").json()
+        assert state["enabled"] is True
+        assert state["configured"] is False
+        assert state["downloads_root"] == str(tmp_path / "default-downloads")
+
+        completed = client.post("/api/desktop/complete")
+        assert completed.status_code == 200
+        assert completed.json()["configured"] is True
+        assert Path(completed.json()["downloads_root"]).is_dir()
+        assert application.state.db.list_locations() == []
+
+    saved = context.config_path.read_text(encoding="utf-8")
+    assert "default-downloads" in saved
+    reloaded = DesktopContext(context.config_path, tmp_path / "default-downloads")
+    assert reloaded.configured is True
+    assert reloaded.downloads_root == tmp_path / "default-downloads"
+
+
+def test_desktop_set_root_resets_locations_and_keeps_history(env, tmp_path):
+    application, context = make_desktop_app(tmp_path, env)
+    with TestClient(application) as client:
+        created = client.post("/api/locations", json={"name": "Фильмы", "rel_path": ""})
+        assert created.status_code == 201
+
+        db = application.state.db
+        job = db.create_job(
+            url="https://example.com/watch?v=abc",
+            mode="video",
+            max_height=None,
+            location_id=created.json()["id"],
+            location_name="Фильмы",
+            rel_path="",
+        )
+        db.update_job(job["id"], status="done", output_file="video.mp4", finished_at="2027-01-01T00:00:00+00:00")
+
+        new_root = tmp_path / "new-downloads"
+        response = client.put("/api/desktop/root", json={"path": str(new_root)})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["configured"] is True
+        assert Path(body["downloads_root"]) == new_root.resolve()
+        assert new_root.is_dir()
+        assert client.get("/api/locations").json() == []
+        assert application.state.settings.downloads_dir == new_root
+        assert application.state.storage.root_resolved() == new_root.resolve()
+
+        history = client.get("/api/downloads").json()
+        assert history["finished_total"] == 1
+        assert history["finished"][0]["location_name"] == "Фильмы"
+        assert history["finished"][0]["location_id"] is None
+
+        # New locations are resolved inside the new root.
+        new_location = client.post("/api/locations", json={"name": "Музыка", "rel_path": ""})
+        assert new_location.status_code == 201
+        assert client.get("/api/fs").json()["path"] == ""
+
+    reloaded = DesktopContext(context.config_path, tmp_path / "default-downloads")
+    assert reloaded.downloads_root == new_root.resolve()
+    assert reloaded.configured is True
+
+
+def test_desktop_set_root_rejects_active_jobs(env, tmp_path):
+    application, _context = make_desktop_app(tmp_path, env)
+    with TestClient(application) as client:
+        assert client.post("/api/desktop/complete").status_code == 200
+        db = application.state.db
+        db.create_job(
+            url="https://example.com/watch?v=abc",
+            mode="video",
+            max_height=None,
+            location_id=None,
+            location_name="Хранилище",
+            rel_path="",
+        )
+        before = application.state.storage.root_resolved()
+        response = client.put("/api/desktop/root", json={"path": str(tmp_path / "other")})
+        assert response.status_code == 409
+        assert "активные загрузки" in response.json()["detail"]
+        assert application.state.storage.root_resolved() == before
+
+
+def test_desktop_set_root_validates_path(env, tmp_path):
+    application, _context = make_desktop_app(tmp_path, env)
+    with TestClient(application) as client:
+        assert client.post("/api/desktop/complete").status_code == 200
+        before = application.state.storage.root_resolved()
+
+        relative = client.put("/api/desktop/root", json={"path": "relative/dir"})
+        assert relative.status_code == 400
+        assert "абсолютным" in relative.json()["detail"]
+
+        empty = client.put("/api/desktop/root", json={"path": "   "})
+        assert empty.status_code == 400
+
+        root_dir = client.put("/api/desktop/root", json={"path": "/"})
+        assert root_dir.status_code == 400
+
+        service_dir = client.put(
+            "/api/desktop/root", json={"path": str(application.state.desktop.app_data_dir)}
+        )
+        assert service_dir.status_code == 400
+
+        not_a_dir = tmp_path / "file.txt"
+        not_a_dir.write_text("x", encoding="utf-8")
+        file_response = client.put("/api/desktop/root", json={"path": str(not_a_dir)})
+        assert file_response.status_code in (400, 409)
+
+        read_only = tmp_path / "readonly"
+        read_only.mkdir()
+        read_only.chmod(0o500)
+        try:
+            denied = client.put("/api/desktop/root", json={"path": str(read_only)})
+            assert denied.status_code == 409
+        finally:
+            read_only.chmod(0o700)
+
+        assert application.state.storage.root_resolved() == before
+        assert client.get("/api/desktop").json()["configured"] is True
+
+
+def test_launcher_prepare_environment(env, tmp_path, monkeypatch):
+    from desktop.launcher import prepare_environment
+
+    vendor = tmp_path / "vendor"
+    vendor.mkdir()
+    for name in ("yt-dlp", "ffmpeg", "deno"):
+        (vendor / name).write_text("x", encoding="utf-8")
+    context = DesktopContext(tmp_path / "appdata" / CONFIG_FILENAME, tmp_path / "dl")
+    environment: dict[str, str] = {"PATH": "/usr/bin"}
+    prepare_environment(context, vendor=vendor, env=environment)
+    assert environment["DOWNLOADS_DIR"] == str(tmp_path / "dl")
+    assert environment["DATA_DIR"] == str(tmp_path / "appdata")
+    assert environment["YTDLP_BIN"] == str(vendor / "yt-dlp")
+    assert environment["FFMPEG_LOCATION"] == str(vendor)
+    assert environment["PATH"].startswith(str(vendor) + os.pathsep)
+    assert environment["DENO_DIR"] == str(tmp_path / "appdata" / "deno")
+    assert (tmp_path / "appdata").is_dir()
+
+    missing_vendor = tmp_path / "no-vendor"
+    other: dict[str, str] = {"PATH": "/usr/bin"}
+    prepare_environment(context, vendor=missing_vendor, env=other)
+    assert "YTDLP_BIN" not in other
+    assert "FFMPEG_LOCATION" not in other
+    assert other["PATH"] == "/usr/bin"
+
+
+def test_local_server_serves_healthz(env, tmp_path):
+    import urllib.request
+
+    from desktop.launcher import LocalServer, find_free_port
+
+    application, _context = make_desktop_app(tmp_path, env)
+    port = find_free_port()
+    server = LocalServer(application, port)
+    server.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=5) as response:
+            assert response.status == 200
+            assert b'"ok"' in response.read()
+    finally:
+        server.stop()

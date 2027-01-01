@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv-desktop/
+venv/
+
+# Local configuration and runtime data
+.env
+data/
+downloads/
+*.db
+*.db-shm
+*.db-wal
+.tmp-test/
+
+# Desktop build artifacts
+desktop/vendor/
+desktop/assets/icon.png
+desktop/assets/icon.ico
+desktop/assets/icon.icns
+build/
+dist/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

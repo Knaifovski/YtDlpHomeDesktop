@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="ru" data-theme="macos">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Домашний веб-загрузчик видео и аудио по ссылке">
+  <title>Медиа-загрузчик</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script>
+    (function () {
+      var allowed = ["macos", "macos-dark", "mint", "sunset", "pixel"];
+      var theme = "macos";
+      try {
+        var saved = window.localStorage.getItem("ytdlp.theme");
+        if (saved && allowed.indexOf(saved) !== -1) theme = saved;
+      } catch (e) { /* localStorage may be unavailable */ }
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></symbol>
+    <symbol id="i-upload-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.7-8.9A6 6 0 0 1 18 10a4 4 0 0 1 .5 8"/><path d="M12 20v-8m0 0-3 3m3-3 3 3"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="m15.5 10.5 5-3v9l-5-3z"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 17V6l10-2v11"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4.5 17 5-4.5 3.5 3 2.5-2 4 3.5"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 20 4.2-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/><path d="m13.5 7.5 3 3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 6.8"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l1.3-1.3"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7m-8 0 1 13h8l1-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-3M4 4v4h4M4 13a8 8 0 0 0 14.6 3M20 20v-4h-4"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v6m-3-3h6"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+  </svg>
+
+  <div class="app-shell" id="appShell">
+    <header class="topbar glass">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="#i-download"></use></svg></span>
+        <div class="brand-text">
+          <h1>Медиа-загрузчик</h1>
+          <p>видео, аудио и картинки — в нужную папку</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-ghost btn-small desktop-settings-btn" id="desktopFolderBtn" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>Папка загрузок</span>
+        </button>
+        <div class="theme-picker">
+          <button type="button" class="theme-trigger" id="themeTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="themeMenu" aria-label="Выбрать тему оформления">
+            <span class="theme-trigger-dot" id="themeTriggerDot" aria-hidden="true"></span>
+            <span class="theme-trigger-text">
+              <span class="theme-trigger-caption">Тема</span>
+              <span class="theme-trigger-name" id="themeTriggerName">macOS · Светлая</span>
+            </span>
+            <svg class="icon theme-trigger-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </button>
+          <div class="theme-menu" id="themeMenu" role="listbox" aria-label="Темы оформления" hidden></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout" id="main">
+      <section class="panel hero" aria-label="Скачивание по ссылке">
+        <div class="url-row">
+          <div class="url-field" id="urlField">
+            <label class="field-label" for="urlInput">Ссылка на видео или аудио</label>
+            <div class="url-input-wrap">
+              <svg class="icon url-input-icon" aria-hidden="true"><use href="#i-link"></use></svg>
+              <input class="url-input" id="urlInput" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте ссылку сюда…" aria-describedby="urlError">
+            </div>
+          </div>
+          <div class="image-field" id="imageField" hidden>
+            <span class="field-label">Картинка из буфера</span>
+            <div class="image-drop" id="imageDrop" tabindex="0" role="group" aria-label="Вставка картинки из буфера обмена">
+              <div class="image-empty" id="imageEmpty">
+                <span class="image-empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-image"></use></svg></span>
+                <div class="image-empty-text">
+                  <strong>Вставьте картинку из буфера</strong>
+                  <span><kbd>Ctrl</kbd>+<kbd>V</kbd> или <kbd>⌘</kbd>+<kbd>V</kbd> · PNG, JPEG, WebP, GIF до 50 МБ</span>
+                </div>
+              </div>
+              <div class="image-preview" id="imagePreview" hidden>
+                <img class="image-thumb" id="imageThumb" alt="Превью вставленной картинки">
+                <div class="image-info">
+                  <strong id="imageMeta">Картинка из буфера</strong>
+                  <span id="imageDims"></span>
+                </div>
+                <button type="button" class="icon-btn image-clear" id="imageClearBtn" aria-label="Убрать картинку" title="Убрать картинку">
+                  <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+                </button>
+              </div>
+            </div>
+            <div class="image-name-row" id="imageNameRow" hidden>
+              <label class="field-label" for="imageFilename">Имя файла</label>
+              <input class="input" id="imageFilename" type="text" maxlength="120" autocomplete="off" placeholder="Например, screenshot" aria-describedby="imageNameHint">
+              <p class="field-hint" id="imageNameHint">Без расширения — оно добавится по формату. Оставьте пустым для автоимени.</p>
+            </div>
+          </div>
+          <div class="mode-block">
+            <span class="field-label" id="modeLabel">Формат</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="modeLabel" id="modeToggle">
+              <button type="button" class="segment" role="radio" aria-checked="true" data-mode="video" tabindex="0">
+                <svg class="icon" aria-hidden="true"><use href="#i-video"></use></svg><span>Видео</span>
+              </button>
+              <button type="button" class="segment" role="radio" aria-checked="false" data-mode="audio" tabindex="-1">
+                <svg class="icon" aria-hidden="true"><use href="#i-audio"></use></svg><span>Аудио</span>
+              </button>
+              <button type="button" class="segment" role="radio" aria-checked="false" data-mode="image" tabindex="-1">
+                <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg><span>Картинка</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="options-row">
+          <div class="resolution-field" id="resolutionField">
+            <label class="field-label" for="resolutionSelect">Разрешение видео</label>
+            <div class="select-wrap">
+              <select class="select" id="resolutionSelect">
+                <option value="max">Максимальное</option>
+                <option value="2160">2160p · 4K</option>
+                <option value="1440">1440p · 2K</option>
+                <option value="1080">1080p · Full HD</option>
+                <option value="720">720p · HD</option>
+                <option value="480">480p</option>
+                <option value="360">360p</option>
+              </select>
+              <svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+            </div>
+          </div>
+          <p class="hint" id="formatHint">Берём максимально доступное качество; при равном разрешении — H.264/AAC в MP4.</p>
+        </div>
+
+        <p class="field-error" id="urlError" role="alert" hidden></p>
+        <p class="field-error" id="imageError" role="alert" hidden></p>
+        <p class="image-result" id="imageResult" role="status" hidden></p>
+
+        <div class="locations-block">
+          <div class="block-head">
+            <div>
+              <h2 class="section-title">Куда сохранить</h2>
+              <p class="section-sub">Нажмите на кнопку — загрузка начнётся сразу</p>
+            </div>
+            <button class="btn btn-ghost btn-small" id="editToggle" type="button" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg><span>Редактировать</span>
+            </button>
+          </div>
+          <p class="alert" id="locationsError" role="alert" hidden></p>
+          <div class="locations-grid" id="locationsGrid" aria-live="polite"></div>
+          <div class="locations-actions">
+            <button class="btn btn-dashed" id="newLocationBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span>Новая локация</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel downloads" aria-labelledby="downloadsTitle">
+        <div class="block-head">
+          <div>
+            <h2 class="section-title" id="downloadsTitle">История загрузок</h2>
+            <p class="section-sub">Завершённые, отменённые и неуспешные задачи</p>
+          </div>
+          <span class="history-count" id="historyCount"></span>
+        </div>
+        <p class="alert" id="queueError" role="alert" hidden></p>
+        <div class="job-list" id="historyList" aria-live="polite"></div>
+        <p class="empty-note" id="historyEmpty" hidden>Завершённых загрузок пока нет — самое интересное впереди.</p>
+        <div class="load-more-wrap">
+          <button class="btn btn-ghost" id="loadMoreBtn" type="button" hidden>Показать ещё</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">YtDlpForHomeServer · yt-dlp + FFmpeg + Deno</footer>
+  </div>
+
+  <!-- Модальное окно локации -->
+  <div class="modal-backdrop" id="locationModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="locationModalTitle" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="locationModalTitle">Новая локация</h2>
+        <button type="button" class="icon-btn" id="locationCloseBtn" aria-label="Закрыть окно локации">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <form id="locationForm" novalidate>
+        <div class="modal-body">
+          <div class="form-field">
+            <label class="field-label" for="locationName">Название кнопки</label>
+            <input class="input" id="locationName" type="text" maxlength="60" autocomplete="off" placeholder="Например, Фильмы">
+            <p class="field-hint">До 60 символов; название не должно повторяться.</p>
+          </div>
+          <div class="form-field">
+            <span class="field-label">Куда сохранять</span>
+            <div class="path-picker">
+              <div class="path-display is-empty" id="locationPathDisplay">Папка не выбрана</div>
+              <button type="button" class="btn" id="browseBtn">
+                <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>Обзор…</span>
+              </button>
+            </div>
+            <p class="field-hint">Папка внутри хранилища <code>/downloads</code>. Путь выбирается только через «Обзор».</p>
+          </div>
+          <p class="field-error" id="locationError" role="alert" hidden></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-danger" id="deleteLocationBtn" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Удалить</span>
+          </button>
+          <span class="modal-foot-spacer"></span>
+          <button type="button" class="btn btn-ghost" id="cancelLocationBtn">Отмена</button>
+          <button type="submit" class="btn btn-primary" id="saveLocationBtn">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модальное окно выбора папки -->
+  <div class="modal-backdrop" id="browseModal" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="browseTitle" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="browseTitle">Выбор папки</h2>
+        <button type="button" class="icon-btn" id="browseCloseBtn" aria-label="Закрыть выбор папки">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="modal-body browse-body">
+        <nav class="breadcrumbs" id="browseBreadcrumbs" aria-label="Текущий путь"></nav>
+        <div class="browse-toolbar">
+          <button type="button" class="btn btn-small btn-ghost" id="browseUpBtn">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-up"></use></svg><span>Наверх</span>
+          </button>
+          <span class="browse-status" id="browseStatus"></span>
+        </div>
+        <div class="browse-list" id="browseList" aria-live="polite"></div>
+        <p class="field-error" id="browseError" role="alert" hidden></p>
+        <form class="mkdir-form" id="mkdirForm" novalidate>
+          <label class="visually-hidden" for="mkdirInput">Имя новой папки</label>
+          <input class="input" id="mkdirInput" type="text" maxlength="255" autocomplete="off" placeholder="Имя новой папки">
+          <button type="submit" class="btn" id="mkdirBtn">
+            <svg class="icon" aria-hidden="true"><use href="#i-folder-plus"></use></svg><span>Создать папку</span>
+          </button>
+        </form>
+        <p class="field-error" id="mkdirError" role="alert" hidden></p>
+        <p class="field-hint" id="browseHint">Можно выбрать текущую папку или создать в ней подпапку.</p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="browseCancelBtn">Отмена</button>
+        <button type="button" class="btn btn-primary" id="browseSelectBtn">Выбрать эту папку</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Подтверждение удаления -->
+  <div class="modal-backdrop" id="confirmModal" hidden>
+    <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="confirmTitle">Удалить локацию?</h2>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text" id="confirmText"></p>
+        <p class="field-hint">Файлы на диске не удаляются. Активные и завершённые задачи продолжат выполняться по сохранённому пути.</p>
+      </div>
+      <div class="modal-foot">
+        <span class="modal-foot-spacer"></span>
+        <button type="button" class="btn btn-ghost" id="confirmCancelBtn">Отмена</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Удалить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Первичная настройка настольного приложения -->
+  <div class="modal-backdrop" id="desktopSetupModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="desktopSetupTitle" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="desktopSetupTitle">Настройка YtDlpHomeDesktop</h2>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text">Куда сохранять загрузки? Папку можно изменить позже в любой момент.</p>
+        <div class="form-field">
+          <span class="field-label">Папка загрузок</span>
+          <div class="path-picker">
+            <div class="path-display is-selected" id="desktopSetupPath"></div>
+            <button type="button" class="btn" id="desktopSetupChooseBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>Выбрать папку…</span>
+            </button>
+          </div>
+          <p class="field-hint">По умолчанию используется эта папка. Внутри неё можно создавать подпапки-локации через «Обзор».</p>
+        </div>
+        <p class="field-error" id="desktopSetupError" role="alert" hidden></p>
+      </div>
+      <div class="modal-foot">
+        <span class="modal-foot-spacer"></span>
+        <button type="button" class="btn btn-primary" id="desktopSetupContinueBtn">Продолжить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Смена папки загрузок в настольном приложении -->
+  <div class="modal-backdrop" id="desktopFolderModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="desktopFolderTitle" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="desktopFolderTitle">Папка загрузок</h2>
+        <button type="button" class="icon-btn" id="desktopFolderCloseBtn" aria-label="Закрыть окно папки загрузок">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <span class="field-label">Базовая папка</span>
+          <div class="path-picker">
+            <div class="path-display is-selected" id="desktopFolderPath"></div>
+            <button type="button" class="btn" id="desktopFolderChooseBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>Выбрать папку…</span>
+            </button>
+          </div>
+          <p class="field-hint">Новые загрузки и локации будут сохраняться внутри этой папки. Файлы в прежней папке останутся на месте.</p>
+        </div>
+        <p class="alert" id="desktopFolderWarning">После смены папки список локаций будет очищен, а история загрузок сохранится. Сменить папку нельзя, пока есть активные загрузки.</p>
+        <p class="field-error" id="desktopFolderError" role="alert" hidden></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="desktopFolderCancelBtn">Отмена</button>
+        <button type="button" class="btn btn-primary" id="desktopFolderSaveBtn" disabled>Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Плавающая очередь загрузок -->
+  <aside class="queue-widget glass" id="queueWidget" aria-label="Очередь загрузок" hidden>
+    <div class="queue-head">
+      <div class="queue-heading">
+        <span class="queue-dot" id="queueDot" aria-hidden="true" hidden></span>
+        <h2>Очередь</h2>
+        <span class="queue-count" id="queueCount"></span>
+      </div>
+    </div>
+    <div class="queue-list" id="queueList" aria-live="polite"></div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
