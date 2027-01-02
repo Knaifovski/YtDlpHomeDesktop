@@ -103,11 +103,6 @@
                 </button>
               </div>
             </div>
-            <div class="image-name-row" id="imageNameRow" hidden>
-              <label class="field-label" for="imageFilename">Имя файла</label>
-              <input class="input" id="imageFilename" type="text" maxlength="120" autocomplete="off" placeholder="Например, screenshot" aria-describedby="imageNameHint">
-              <p class="field-hint" id="imageNameHint">Без расширения — оно добавится по формату. Оставьте пустым для автоимени.</p>
-            </div>
           </div>
           <div class="mode-block">
             <span class="field-label" id="modeLabel">Формат</span>
@@ -144,7 +139,16 @@
           <p class="hint" id="formatHint">Берём максимально доступное качество; при равном разрешении — H.264/AAC в MP4.</p>
         </div>
 
+        <div class="filename-row">
+          <div class="filename-field" id="filenameField">
+            <label class="field-label" for="filenameInput">Имя файла</label>
+            <input class="input" id="filenameInput" type="text" maxlength="120" autocomplete="off" placeholder="Например, отпуск" aria-describedby="filenameHint filenameError">
+            <p class="field-hint" id="filenameHint">Необязательно. Без расширения — оно подставится по формату видео. Пусто — сохраним с названием ролика.</p>
+          </div>
+        </div>
+
         <p class="field-error" id="urlError" role="alert" hidden></p>
+        <p class="field-error" id="filenameError" role="alert" hidden></p>
         <p class="field-error" id="imageError" role="alert" hidden></p>
         <p class="image-result" id="imageResult" role="status" hidden></p>
 
@@ -278,6 +282,25 @@
         <span class="modal-foot-spacer"></span>
         <button type="button" class="btn btn-ghost" id="confirmCancelBtn">Отмена</button>
         <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Удалить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Конфликт имени файла -->
+  <div class="modal-backdrop" id="conflictModal" hidden>
+    <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="conflictTitle" aria-describedby="conflictText conflictHint" data-modal-dialog>
+      <div class="modal-head">
+        <h2 id="conflictTitle">Файл уже существует</h2>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text" id="conflictText"></p>
+        <p class="field-hint" id="conflictHint">Старый файл не изменится, пока новая загрузка не завершится успешно. «Переименовать» добавит свободный номер к имени.</p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="conflictCancelBtn">Отмена</button>
+        <span class="modal-foot-spacer"></span>
+        <button type="button" class="btn btn-primary" id="conflictRenameBtn">Переименовать</button>
+        <button type="button" class="btn btn-danger" id="conflictOverwriteBtn">Перезаписать</button>
       </div>
     </div>
   </div>

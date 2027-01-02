@@ -6,10 +6,18 @@ import base64
 import binascii
 from datetime import datetime
 
+from .filenames import (
+    IMAGE_EXTENSIONS,
+    NAME_MAX_BYTES,
+    NAME_MAX_CHARS,
+    FilenameValidationError,
+    normalize_file_basename,
+)
+
 MAX_IMAGE_BYTES = 50 * 1024 * 1024
-IMAGE_NAME_MAX_CHARS = 120
-IMAGE_NAME_MAX_BYTES = 200
-ALLOWED_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+IMAGE_NAME_MAX_CHARS = NAME_MAX_CHARS
+IMAGE_NAME_MAX_BYTES = NAME_MAX_BYTES
+ALLOWED_IMAGE_EXTENSIONS = IMAGE_EXTENSIONS
 
 
 class ImageValidationError(Exception):
@@ -84,36 +92,7 @@ def auto_image_basename(now: datetime | None = None) -> str:
 def normalize_image_basename(filename: str | None) -> str | None:
     """Validate an optional user-provided base name and strip a known extension."""
 
-    if filename is None:
-        return None
-    if not isinstance(filename, str):
-        raise ImageValidationError("Имя файла должно быть строкой.")
-    raw = filename.strip()
-    if not raw:
-        return None
-    if raw.startswith("."):
-        raise ImageValidationError("Имя файла не может начинаться с точки.")
-    if "/" in raw or "\\" in raw:
-        raise ImageValidationError("Имя файла не должно содержать «/» или «\\».")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
-        raise ImageValidationError("Имя файла содержит недопустимые символы.")
-
-    base = raw
-    lower = base.lower()
-    for extension in ALLOWED_IMAGE_EXTENSIONS:
-        if lower.endswith(extension):
-            base = base[: -len(extension)]
-            break
-    base = base.rstrip(" .")
-    if not base:
-        raise ImageValidationError(
-            "Введите имя файла или оставьте поле пустым для автоимени."
-        )
-    if base.startswith("."):
-        raise ImageValidationError("Имя файла не может начинаться с точки.")
-    if (
-        len(base) > IMAGE_NAME_MAX_CHARS
-        or len(base.encode("utf-8")) > IMAGE_NAME_MAX_BYTES
-    ):
-        raise ImageValidationError("Имя файла слишком длинное (до 120 символов).")
-    return base
+    try:
+        return normalize_file_basename(filename, strip_extensions=IMAGE_EXTENSIONS)
+    except FilenameValidationError as exc:
+        raise ImageValidationError(exc.message, exc.status_code) from exc

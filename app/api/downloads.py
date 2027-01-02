@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from ..filenames import (
+    MEDIA_EXTENSIONS,
+    FilenameValidationError,
+    extensions_for_mode,
+    find_conflicting_file,
+    normalize_file_basename,
+    suggest_available_base,
+)
 from ..paths import PathError
 from ..schemas import DownloadCreate, DownloadListOut, DownloadOut
 
@@ -28,6 +36,38 @@ async def create_download(payload: DownloadCreate, request: Request) -> dict:
     if location is None:
         raise HTTPException(status_code=404, detail="Локация не найдена.")
     normalized_path = _ensure_destination(storage, location["rel_path"])
+    try:
+        custom_filename = normalize_file_basename(
+            payload.filename, strip_extensions=MEDIA_EXTENSIONS
+        )
+    except FilenameValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    conflict_policy = "fail"
+    if custom_filename:
+        try:
+            _, dest_dir = storage.resolve_dir(normalized_path)
+        except PathError as exc:
+            raise HTTPException(
+                status_code=409, detail=f"Папка назначения недоступна: {exc.message}"
+            ) from exc
+        extensions = extensions_for_mode(payload.mode)
+        existing = find_conflicting_file(dest_dir, custom_filename, extensions)
+        if existing:
+            if payload.on_conflict == "fail":
+                suggested = suggest_available_base(dest_dir, custom_filename, extensions)
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "file_exists",
+                        "message": f"Файл «{existing}» уже существует.",
+                        "existing": existing,
+                        "suggested": suggested,
+                        "location_name": location["name"],
+                    },
+                )
+            conflict_policy = payload.on_conflict
+
     job = db.create_job(
         url=payload.url,
         mode=payload.mode,
@@ -35,6 +75,8 @@ async def create_download(payload: DownloadCreate, request: Request) -> dict:
         location_id=location["id"],
         location_name=location["name"],
         rel_path=normalized_path,
+        custom_filename=custom_filename,
+        conflict_policy=conflict_policy,
     )
     manager.notify()
     return job

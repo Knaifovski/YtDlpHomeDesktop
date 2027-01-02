@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     output_file TEXT,
     already_existed INTEGER NOT NULL DEFAULT 0,
     queue_dismissed INTEGER NOT NULL DEFAULT 0,
+    custom_filename TEXT,
+    conflict_policy TEXT NOT NULL DEFAULT 'fail',
     created_at TEXT NOT NULL,
     started_at TEXT,
     finished_at TEXT
@@ -69,6 +71,8 @@ _JOB_FIELDS = (
     "output_file",
     "already_existed",
     "queue_dismissed",
+    "custom_filename",
+    "conflict_policy",
     "created_at",
     "started_at",
     "finished_at",
@@ -84,6 +88,8 @@ _UPDATABLE_JOB_FIELDS = {
     "output_file",
     "already_existed",
     "queue_dismissed",
+    "custom_filename",
+    "conflict_policy",
     "started_at",
     "finished_at",
     "location_id",
@@ -133,6 +139,12 @@ class Database:
                 if "queue_dismissed" not in columns:
                     conn.execute(
                         "ALTER TABLE jobs ADD COLUMN queue_dismissed INTEGER NOT NULL DEFAULT 0"
+                    )
+                if "custom_filename" not in columns:
+                    conn.execute("ALTER TABLE jobs ADD COLUMN custom_filename TEXT")
+                if "conflict_policy" not in columns:
+                    conn.execute(
+                        "ALTER TABLE jobs ADD COLUMN conflict_policy TEXT NOT NULL DEFAULT 'fail'"
                     )
                 conn.commit()
             finally:
@@ -260,6 +272,8 @@ class Database:
         location_id: int | None,
         location_name: str,
         rel_path: str,
+        custom_filename: str | None = None,
+        conflict_policy: str = "fail",
     ) -> dict[str, Any]:
         now = utc_now()
         with self._lock:
@@ -269,10 +283,20 @@ class Database:
                     """
                     INSERT INTO jobs (
                         url, mode, max_height, location_id, location_name, rel_path,
-                        status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)
+                        custom_filename, conflict_policy, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)
                     """,
-                    (url, mode, max_height, location_id, location_name, rel_path, now),
+                    (
+                        url,
+                        mode,
+                        max_height,
+                        location_id,
+                        location_name,
+                        rel_path,
+                        custom_filename,
+                        conflict_policy,
+                        now,
+                    ),
                 )
                 conn.commit()
                 row = conn.execute(

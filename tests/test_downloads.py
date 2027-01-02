@@ -23,10 +23,16 @@ def enqueue(
     *,
     mode: str = "video",
     max_height: int | None = None,
+    filename: str | None = None,
+    on_conflict: str | None = None,
 ) -> dict:
     payload = {"url": url, "mode": mode, "location_id": location_id}
     if max_height is not None:
         payload["max_height"] = max_height
+    if filename is not None:
+        payload["filename"] = filename
+    if on_conflict is not None:
+        payload["on_conflict"] = on_conflict
     response = client.post("/api/downloads", json=payload)
     assert response.status_code == 201, response.text
     return response.json()
@@ -169,6 +175,155 @@ def test_failed_download_reports_hint_and_cleans_temp(client, env, wait_until):
     assert failed["progress"] is None
     assert not (env.downloads / ".ytdlp-tmp" / str(job["id"])).exists()
     assert list((env.downloads / "Видео" / "Фильмы").iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# Optional custom file name and conflict resolution
+# ---------------------------------------------------------------------------
+def test_custom_filename_success_for_video_and_audio(client, env, wait_until):
+    loc = create_location(client)
+    video = enqueue(client, loc["id"], filename="Отпуск.MP4")
+    assert video["custom_filename"] == "Отпуск"
+    done = wait_job(client, wait_until, video["id"], {"done"})
+    assert done["output_file"] == "Видео/Фильмы/Отпуск.mp4"
+    assert done["already_existed"] is False
+    assert (env.downloads / done["output_file"]).read_bytes() == b"fake mp4 data"
+    assert not (env.downloads / "Видео/Фильмы/Тестовое видео [fake123].mp4").exists()
+
+    audio = enqueue(client, loc["id"], "https://example.com/audio", mode="audio", filename="Песня")
+    assert audio["custom_filename"] == "Песня"
+    audio_done = wait_job(client, wait_until, audio["id"], {"done"})
+    assert audio_done["output_file"] == "Видео/Фильмы/Песня.mp3"
+    assert (env.downloads / audio_done["output_file"]).read_bytes() == b"fake mp3 data"
+
+
+def test_filename_conflict_returns_409_and_supports_rename_and_overwrite(
+    client, env, wait_until
+):
+    loc = create_location(client)
+    dest = env.downloads / "Видео" / "Фильмы"
+    existing = dest / "Отпуск.mp4"
+    existing.write_bytes(b"old data")
+
+    conflict = client.post(
+        "/api/downloads",
+        json={"url": "https://example.com/ok", "mode": "video", "location_id": loc["id"], "filename": "Отпуск"},
+    )
+    assert conflict.status_code == 409
+    detail = conflict.json()["detail"]
+    assert detail["code"] == "file_exists"
+    assert detail["existing"] == "Отпуск.mp4"
+    assert detail["suggested"] == "Отпуск-2"
+    assert detail["location_name"] == "Фильмы"
+    assert client.get("/api/downloads").json()["finished_total"] == 0
+
+    renamed = enqueue(client, loc["id"], filename="Отпуск", on_conflict="rename")
+    renamed_done = wait_job(client, wait_until, renamed["id"], {"done"})
+    assert renamed_done["output_file"] == "Видео/Фильмы/Отпуск-2.mp4"
+    assert existing.read_bytes() == b"old data"
+    assert (dest / "Отпуск-2.mp4").read_bytes() == b"fake mp4 data"
+
+    # Suggest skips occupied suffixes too.
+    conflict_again = client.post(
+        "/api/downloads",
+        json={"url": "https://example.com/ok", "mode": "video", "location_id": loc["id"], "filename": "Отпуск"},
+    )
+    assert conflict_again.status_code == 409
+    assert conflict_again.json()["detail"]["suggested"] == "Отпуск-3"
+
+    overwritten = enqueue(client, loc["id"], filename="Отпуск", on_conflict="overwrite")
+    overwrite_done = wait_job(client, wait_until, overwritten["id"], {"done"})
+    assert overwrite_done["output_file"] == "Видео/Фильмы/Отпуск.mp4"
+    assert overwrite_done["already_existed"] is False
+    assert existing.read_bytes() == b"fake mp4 data"
+    assert (dest / "Отпуск-2.mp4").read_bytes() == b"fake mp4 data"
+
+    # Audio conflicts are matched against its final extension.
+    (dest / "Песня.mp3").write_bytes(b"old mp3")
+    audio_conflict = client.post(
+        "/api/downloads",
+        json={
+            "url": "https://example.com/audio",
+            "mode": "audio",
+            "location_id": loc["id"],
+            "filename": "Песня",
+        },
+    )
+    assert audio_conflict.status_code == 409
+    assert audio_conflict.json()["detail"]["existing"] == "Песня.mp3"
+
+    # Unrelated extensions for the mode do not count as a conflict.
+    (dest / "Заметка.txt").write_text("keep", encoding="utf-8")
+    unrelated = enqueue(client, loc["id"], filename="Заметка")
+    unrelated_done = wait_job(client, wait_until, unrelated["id"], {"done"})
+    assert unrelated_done["output_file"] == "Видео/Фильмы/Заметка.mp4"
+    assert (dest / "Заметка.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_overwrite_failed_download_keeps_existing_file(client, env, wait_until):
+    loc = create_location(client)
+    existing = env.downloads / "Видео" / "Фильмы" / "Отпуск.mp4"
+    existing.write_bytes(b"old data")
+
+    job = enqueue(
+        client,
+        loc["id"],
+        "https://example.com/fail",
+        filename="Отпуск",
+        on_conflict="overwrite",
+    )
+    failed = wait_job(client, wait_until, job["id"], {"error"})
+    assert failed["output_file"] is None
+    assert existing.read_bytes() == b"old data"
+
+
+def test_retry_preserves_custom_filename_and_policy(client, env, app, wait_until):
+    loc = create_location(client)
+    (env.downloads / "Видео" / "Фильмы" / "Отпуск.mp4").write_bytes(b"old data")
+    job = enqueue(
+        client,
+        loc["id"],
+        "https://example.com/fail",
+        filename="Отпуск",
+        on_conflict="overwrite",
+    )
+    wait_job(client, wait_until, job["id"], {"error"})
+
+    retried = client.post(f"/api/downloads/{job['id']}/retry")
+    assert retried.status_code == 201
+    body = retried.json()
+    assert body["custom_filename"] == "Отпуск"
+    stored = app.state.db.get_job(body["id"])
+    assert stored["conflict_policy"] == "overwrite"
+    wait_job(client, wait_until, body["id"], {"error"})
+
+
+def test_invalid_download_filenames_are_rejected(client, env):
+    loc = create_location(client)
+    for filename in [".hidden", "a/b", "a\\b", "bad\x01name", "x" * 121, "名前" * 70]:
+        response = client.post(
+            "/api/downloads",
+            json={
+                "url": "https://example.com/ok",
+                "mode": "video",
+                "location_id": loc["id"],
+                "filename": filename,
+            },
+        )
+        assert response.status_code == 422, (filename, response.text)
+        assert isinstance(response.json()["detail"], str)
+    bad_policy = client.post(
+        "/api/downloads",
+        json={
+            "url": "https://example.com/ok",
+            "mode": "video",
+            "location_id": loc["id"],
+            "filename": "Имя",
+            "on_conflict": "delete",
+        },
+    )
+    assert bad_policy.status_code == 422
+    assert client.get("/api/downloads").json()["finished_total"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +623,8 @@ def test_database_migration_adds_queue_dismissed(tmp_path):
     with sqlite3.connect(db_path) as check:
         columns = {row[1] for row in check.execute("PRAGMA table_info(jobs)")}
     assert "queue_dismissed" in columns
+    assert "custom_filename" in columns
+    assert "conflict_policy" in columns
     unresolved = db.list_unresolved_errors()
     assert [job["url"] for job in unresolved] == ["https://example.com/old"]
     db.update_job(unresolved[0]["id"], queue_dismissed=True)

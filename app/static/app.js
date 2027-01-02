@@ -214,7 +214,7 @@
     });
   }
 
-  function validateImageFilenameClient(raw) {
+  function validateFilenameClient(raw, mode) {
     const value = raw.trim();
     if (!value) return null;
     if (value.startsWith(".")) return "Имя файла не может начинаться с точки.";
@@ -222,10 +222,12 @@
       return "Имя файла не должно содержать «/» или «\\».";
     }
     if (/[\u0000-\u001f\u007f]/.test(value)) return "Имя файла содержит недопустимые символы.";
-    const base = value
-      .replace(/\.(png|jpe?g|webp|gif)$/i, "")
-      .replace(/[ .]+$/g, "");
-    if (!base) return "Введите имя файла или оставьте поле пустым для автоимени.";
+    const extensionRe =
+      mode === "image"
+        ? /\.(png|jpe?g|webp|gif)$/i
+        : /\.(mp4|mkv|webm|mov|m4v|avi|flv|ts|3gp|mp3|m4a|opus|ogg|wav|aac)$/i;
+    const base = value.replace(extensionRe, "").replace(/[ .]+$/g, "");
+    if (!base) return "Введите имя файла или оставьте поле пустым.";
     if (base.startsWith(".")) return "Имя файла не может начинаться с точки.";
     if ([...base].length > 120 || new TextEncoder().encode(base).length > 200) {
       return "Имя файла слишком длинное (до 120 символов).";
@@ -249,10 +251,12 @@
   }
 
   class ApiError extends Error {
-    constructor(message, status = 0) {
+    constructor(message, status = 0, code = null, detail = null) {
       super(message);
       this.name = "ApiError";
       this.status = status;
+      this.code = code;
+      this.detail = detail;
     }
   }
 
@@ -283,13 +287,19 @@
     }
     if (!response.ok) {
       let message = `Ошибка сервера (${response.status}).`;
+      let code = null;
+      let detail = null;
       if (data && typeof data.detail === "string") {
         message = data.detail;
+      } else if (data && data.detail && typeof data.detail === "object" && !Array.isArray(data.detail)) {
+        detail = data.detail;
+        code = detail.code || null;
+        if (typeof detail.message === "string" && detail.message) message = detail.message;
       } else if (data && Array.isArray(data.detail)) {
         const parts = data.detail.map((item) => item && item.msg).filter(Boolean);
         if (parts.length) message = parts.join("; ");
       }
-      throw new ApiError(message, response.status);
+      throw new ApiError(message, response.status, code, detail);
     }
     return data;
   }
@@ -325,13 +335,15 @@
     imageMeta: $("#imageMeta"),
     imageDims: $("#imageDims"),
     imageClearBtn: $("#imageClearBtn"),
-    imageNameRow: $("#imageNameRow"),
-    imageFilename: $("#imageFilename"),
     imageError: $("#imageError"),
     imageResult: $("#imageResult"),
     modeToggle: $("#modeToggle"),
     resolutionField: $("#resolutionField"),
     resolutionSelect: $("#resolutionSelect"),
+    filenameField: $("#filenameField"),
+    filenameInput: $("#filenameInput"),
+    filenameHint: $("#filenameHint"),
+    filenameError: $("#filenameError"),
     formatHint: $("#formatHint"),
     locationsGrid: $("#locationsGrid"),
     locationsError: $("#locationsError"),
@@ -376,6 +388,11 @@
     confirmText: $("#confirmText"),
     confirmCancelBtn: $("#confirmCancelBtn"),
     confirmDeleteBtn: $("#confirmDeleteBtn"),
+    conflictModal: $("#conflictModal"),
+    conflictText: $("#conflictText"),
+    conflictCancelBtn: $("#conflictCancelBtn"),
+    conflictRenameBtn: $("#conflictRenameBtn"),
+    conflictOverwriteBtn: $("#conflictOverwriteBtn"),
     desktopSetupModal: $("#desktopSetupModal"),
     desktopSetupPath: $("#desktopSetupPath"),
     desktopSetupChooseBtn: $("#desktopSetupChooseBtn"),
@@ -410,6 +427,7 @@
     browse: { path: "", data: null, loading: false, error: null, requestId: 0, parent: null },
     pendingDelete: null,
     deleting: false,
+    pendingConflict: null,
     active: [],
     unresolvedErrors: [],
     finished: [],
@@ -611,6 +629,7 @@
   function tryCloseModal(backdrop) {
     if (backdrop === els.locationModal && state.locationModal.saving) return;
     if (backdrop === els.confirmModal) state.pendingDelete = null;
+    if (backdrop === els.conflictModal) state.pendingConflict = null;
     if (backdrop === els.browseModal) state.browse.requestId += 1;
     if (backdrop === els.desktopSetupModal) return;
     if (backdrop === els.desktopFolderModal && state.desktopFolder.busy) return;
@@ -655,6 +674,7 @@
     els.locationModal,
     els.browseModal,
     els.confirmModal,
+    els.conflictModal,
     els.desktopFolderModal,
     els.desktopPrefsModal,
   ]) {
@@ -666,6 +686,28 @@
   // ---------------------------------------------------------------------
   // Format, resolution and image mode
   // ---------------------------------------------------------------------
+  const FILENAME_COPY = {
+    video: {
+      placeholder: "Например, отпуск",
+      hint: "Необязательно. Без расширения — оно подставится по формату видео. Пусто — сохраним с названием ролика.",
+    },
+    audio: {
+      placeholder: "Например, отпуск",
+      hint: "Необязательно. Без расширения — файл получит расширение .mp3. Пусто — сохраним с названием ролика.",
+    },
+    image: {
+      placeholder: "Например, screenshot",
+      hint: "Необязательно. Без расширения — оно добавится по формату. Пусто — автоимя.",
+    },
+  };
+
+  function updateFilenameUi() {
+    const copy = FILENAME_COPY[state.mode] || FILENAME_COPY.video;
+    els.filenameInput.placeholder = copy.placeholder;
+    els.filenameHint.textContent = copy.hint;
+    els.filenameField.hidden = state.mode === "image" && !state.stagedImage;
+  }
+
   function setMode(mode, { focus = false } = {}) {
     if (!ALLOWED_MODES.includes(mode)) return;
     state.mode = mode;
@@ -680,6 +722,8 @@
     els.urlField.hidden = isImage;
     els.imageField.hidden = !isImage;
     els.resolutionField.hidden = mode !== "video";
+    setError(els.filenameError, null);
+    updateFilenameUi();
     if (mode === "audio") {
       els.formatHint.textContent =
         "Извлечём звук в MP3 192 кбит/с — разрешение для аудио не используется.";
@@ -727,14 +771,13 @@
       els.imageMeta.textContent = staged.metaText;
       els.imageDims.textContent = staged.dimsText || "";
       els.imageDims.hidden = !staged.dimsText;
-      els.imageNameRow.hidden = false;
     } else {
       els.imageEmpty.hidden = false;
       els.imagePreview.hidden = true;
       els.imageDrop.classList.remove("has-image");
       els.imageThumb.removeAttribute("src");
-      els.imageNameRow.hidden = true;
     }
+    updateFilenameUi();
   }
 
   function clearStagedImage({ keepResult = false } = {}) {
@@ -747,7 +790,8 @@
       }
     }
     state.stagedImage = null;
-    els.imageFilename.value = "";
+    if (state.mode === "image") els.filenameInput.value = "";
+    setError(els.filenameError, null);
     setError(els.imageError, null);
     if (!keepResult) {
       els.imageResult.hidden = true;
@@ -846,7 +890,8 @@
       metaText: `${format.label} · ${formatBytes(bytes.length)}`,
       dimsText,
     };
-    els.imageFilename.value = "";
+    els.filenameInput.value = "";
+    setError(els.filenameError, null);
     setError(els.imageError, null);
     els.imageResult.hidden = true;
     closeThemeMenu();
@@ -908,7 +953,7 @@
     }
   }
 
-  async function handleImageSave(location, button) {
+  async function handleImageSave(location, button, { onConflict = null } = {}) {
     if (state.imageSaving) return;
     if (!state.stagedImage) {
       setError(
@@ -918,21 +963,23 @@
       els.imageDrop.focus();
       return;
     }
-    const filenameRaw = els.imageFilename.value.trim();
-    const nameError = validateImageFilenameClient(filenameRaw);
+    const filenameRaw = els.filenameInput.value.trim();
+    const nameError = validateFilenameClient(filenameRaw, "image");
     if (nameError) {
-      setError(els.imageError, nameError);
-      els.imageFilename.focus();
+      setError(els.filenameError, nameError);
+      els.filenameInput.focus();
       return;
     }
+    setError(els.filenameError, null);
     setError(els.imageError, null);
     els.imageResult.hidden = true;
     const staged = state.stagedImage;
     state.imageSaving = true;
-    button.disabled = true;
+    if (button) button.disabled = true;
     try {
       const body = { location_id: location.id, data_base64: staged.base64 };
       if (filenameRaw) body.filename = filenameRaw;
+      if (onConflict) body.on_conflict = onConflict;
       const saved = await api("/api/images", { method: "POST", body });
       clearStagedImage({ keepResult: true });
       els.imageResult.textContent = `Сохранено: ${saved.location_name} · ${saved.output_file}`;
@@ -940,7 +987,19 @@
       showToast(`Картинка сохранена: ${saved.filename}`, "success");
       els.imageDrop.focus({ preventScroll: true });
     } catch (error) {
-      setError(els.imageError, error.message || "Не удалось сохранить картинку.");
+      if (error instanceof ApiError && error.code === "file_exists" && error.detail) {
+        openConflictModal("image", location, error.detail);
+      } else if (
+        error instanceof ApiError &&
+        error.status === 422 &&
+        filenameRaw &&
+        /имя файла/i.test(error.message || "")
+      ) {
+        setError(els.filenameError, error.message || "Некорректное имя файла.");
+        els.filenameInput.focus();
+      } else {
+        setError(els.imageError, error.message || "Не удалось сохранить картинку.");
+      }
     } finally {
       state.imageSaving = false;
       if (button && document.contains(button)) button.disabled = false;
@@ -1012,10 +1071,10 @@
     return state.locations.find((loc) => loc.id === Number(id)) || null;
   }
 
-  async function handleDownloadClick(location, button) {
+  async function handleDownloadClick(location, button, { onConflict = null } = {}) {
     if (state.urlSubmitting) return;
     if (state.mode === "image") {
-      await handleImageSave(location, button);
+      await handleImageSave(location, button, { onConflict });
       return;
     }
     const validation = validateUrlClient(els.urlInput.value);
@@ -1024,24 +1083,42 @@
       els.urlInput.focus();
       return;
     }
+    const filenameRaw = els.filenameInput.value.trim();
+    const nameError = validateFilenameClient(filenameRaw, state.mode);
+    if (nameError) {
+      setError(els.filenameError, nameError);
+      els.filenameInput.focus();
+      return;
+    }
     setError(els.urlError, null);
+    setError(els.filenameError, null);
     const url = els.urlInput.value.trim();
     const mode = state.mode;
     const maxHeight =
       mode === "video" && state.resolution !== "max" ? Number(state.resolution) : null;
+    const body = { url, mode, location_id: location.id, max_height: maxHeight };
+    if (filenameRaw) body.filename = filenameRaw;
+    if (onConflict) body.on_conflict = onConflict;
     state.urlSubmitting = true;
-    button.disabled = true;
+    if (button) button.disabled = true;
     try {
-      await api("/api/downloads", {
-        method: "POST",
-        body: { url, mode, location_id: location.id, max_height: maxHeight },
-      });
+      await api("/api/downloads", { method: "POST", body });
       els.urlInput.value = "";
+      els.filenameInput.value = "";
       els.urlInput.focus();
       showToast(`Добавлено в очередь: «${location.name}»`, "success");
       await refreshJobs();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 422) {
+      if (error instanceof ApiError && error.code === "file_exists" && error.detail) {
+        openConflictModal("download", location, error.detail);
+      } else if (
+        error instanceof ApiError &&
+        error.status === 422 &&
+        /имя файла/i.test(error.message || "")
+      ) {
+        setError(els.filenameError, error.message);
+        els.filenameInput.focus();
+      } else if (error instanceof ApiError && error.status === 422) {
         setError(els.urlError, error.message);
         els.urlInput.focus();
       } else {
@@ -1049,7 +1126,46 @@
       }
     } finally {
       state.urlSubmitting = false;
-      button.disabled = false;
+      if (button && document.contains(button)) button.disabled = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // File name conflict dialog
+  // ---------------------------------------------------------------------
+  function openConflictModal(kind, location, detail) {
+    const existing = detail.existing || "";
+    const suggested = detail.suggested || "";
+    state.pendingConflict = { kind, location, detail };
+    els.conflictText.textContent = `Файл «${existing}» уже существует в локации «${location.name}».`;
+    els.conflictRenameBtn.textContent = suggested
+      ? `Переименовать в «${suggested}»`
+      : "Переименовать";
+    els.conflictRenameBtn.disabled = false;
+    els.conflictOverwriteBtn.disabled = false;
+    openModal(els.conflictModal, els.conflictCancelBtn);
+  }
+
+  function cancelConflict() {
+    state.pendingConflict = null;
+    closeModal(els.conflictModal);
+    els.filenameInput.focus({ preventScroll: true });
+    els.filenameInput.select();
+  }
+
+  async function resolveConflict(policy) {
+    const pending = state.pendingConflict;
+    if (!pending || state.urlSubmitting || state.imageSaving) return;
+    state.pendingConflict = null;
+    els.conflictRenameBtn.disabled = true;
+    els.conflictOverwriteBtn.disabled = true;
+    closeModal(els.conflictModal);
+    const location = pending.location;
+    const button = $(`[data-location-id="${location.id}"]`, els.locationsGrid);
+    if (pending.kind === "image") {
+      await handleImageSave(location, button, { onConflict: policy });
+    } else {
+      await handleDownloadClick(location, button, { onConflict: policy });
     }
   }
 
@@ -2159,8 +2275,8 @@
       clearStagedImage();
       els.imageDrop.focus();
     });
-    els.imageFilename.addEventListener("input", () => {
-      if (!els.imageError.hidden) setError(els.imageError, null);
+    els.filenameInput.addEventListener("input", () => {
+      if (!els.filenameError.hidden) setError(els.filenameError, null);
     });
     els.imageDrop.addEventListener("click", (event) => {
       if (event.target.closest("#imageClearBtn")) return;
@@ -2260,6 +2376,11 @@
       closeModal(els.confirmModal);
     });
     els.confirmDeleteBtn.addEventListener("click", confirmDelete);
+
+    // File name conflict modal
+    els.conflictCancelBtn.addEventListener("click", cancelConflict);
+    els.conflictRenameBtn.addEventListener("click", () => resolveConflict("rename"));
+    els.conflictOverwriteBtn.addEventListener("click", () => resolveConflict("overwrite"));
 
     // History and queue
     els.historyList.addEventListener("click", (event) => {

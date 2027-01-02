@@ -9,6 +9,13 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from .config import ALLOWED_MAX_HEIGHTS
 
 _NAME_MAX_LENGTH = 60
+_CONFLICT_POLICIES = ("fail", "overwrite", "rename")
+
+
+def _validate_on_conflict(value: object) -> str:
+    if not isinstance(value, str) or value not in _CONFLICT_POLICIES:
+        raise ValueError("Способ разрешения конфликта: fail, overwrite или rename.")
+    return value
 
 
 def _validate_location_name(value: object) -> str:
@@ -89,8 +96,11 @@ class DownloadCreate(BaseModel):
     mode: str = "video"
     location_id: int
     max_height: int | None = None
+    filename: str | None = None
+    on_conflict: str = "fail"
 
     _validate_url = field_validator("url", mode="before")(_validate_url)
+    _validate_conflict = field_validator("on_conflict", mode="before")(_validate_on_conflict)
 
     @field_validator("mode", mode="before")
     @classmethod
@@ -134,6 +144,7 @@ class DownloadOut(BaseModel):
     error: str | None
     output_file: str | None
     already_existed: bool
+    custom_filename: str | None = None
     created_at: str
     started_at: str | None
     finished_at: str | None
@@ -164,6 +175,9 @@ class ImageCreate(BaseModel):
     location_id: int
     data_base64: str
     filename: str | None = None
+    on_conflict: str = "fail"
+
+    _validate_conflict = field_validator("on_conflict", mode="before")(_validate_on_conflict)
 
     @field_validator("data_base64", mode="before")
     @classmethod

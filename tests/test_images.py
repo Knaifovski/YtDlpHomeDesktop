@@ -33,10 +33,20 @@ def create_location(client, name: str = "Фильмы", rel_path: str = "Вид�
     return response.json()
 
 
-def post_image(client, location_id: int, data: bytes, filename: str | None = None, *, raw=None):
+def post_image(
+    client,
+    location_id: int,
+    data: bytes,
+    filename: str | None = None,
+    *,
+    raw=None,
+    on_conflict: str | None = None,
+):
     payload = {"location_id": location_id, "data_base64": b64(data) if raw is None else raw}
     if filename is not None:
         payload["filename"] = filename
+    if on_conflict is not None:
+        payload["on_conflict"] = on_conflict
     return client.post("/api/images", json=payload)
 
 
@@ -75,11 +85,31 @@ def test_custom_filename_extension_and_collision(client, env):
     first = post_image(client, loc["id"], PNG + b"-one", "Мой скриншот")
     assert first.status_code == 201
     assert first.json()["filename"] == "Мой скриншот.png"
-    second = post_image(client, loc["id"], PNG + b"-two", "Мой скриншот.png")
+
+    # Default conflict policy asks the client instead of overwriting.
+    conflict = post_image(client, loc["id"], PNG + b"-two", "Мой скриншот.png")
+    assert conflict.status_code == 409
+    detail = conflict.json()["detail"]
+    assert detail["code"] == "file_exists"
+    assert detail["existing"] == "Мой скриншот.png"
+    assert detail["suggested"] == "Мой скриншот-2"
+    assert detail["location_name"] == "Фильмы"
+    assert (env.downloads / "Видео/Фильмы/Мой скриншот.png").read_bytes() == PNG + b"-one"
+
+    second = post_image(
+        client, loc["id"], PNG + b"-two", "Мой скриншот.png", on_conflict="rename"
+    )
     assert second.status_code == 201
     assert second.json()["filename"] == "Мой скриншот-2.png"
     assert (env.downloads / "Видео/Фильмы/Мой скриншот.png").read_bytes() == PNG + b"-one"
     assert (env.downloads / "Видео/Фильмы/Мой скриншот-2.png").read_bytes() == PNG + b"-two"
+
+    overwritten = post_image(
+        client, loc["id"], PNG + b"-three", "Мой скриншот.png", on_conflict="overwrite"
+    )
+    assert overwritten.status_code == 201
+    assert overwritten.json()["filename"] == "Мой скриншот.png"
+    assert (env.downloads / "Видео/Фильмы/Мой скриншот.png").read_bytes() == PNG + b"-three"
 
     # Extension is chosen from the actual bytes, not from the typed name.
     jpg_name = post_image(client, loc["id"], PNG, "фото.JPG")

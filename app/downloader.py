@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import logging
 import os
 import signal
@@ -392,6 +393,8 @@ class DownloadManager:
             location_id=job["location_id"],
             location_name=job["location_name"],
             rel_path=job["rel_path"],
+            custom_filename=job.get("custom_filename"),
+            conflict_policy=job.get("conflict_policy") or "fail",
         )
         if job["status"] == "error":
             self.db.update_job(job_id, queue_dismissed=True)
@@ -619,24 +622,52 @@ class DownloadManager:
                 already_existed = bool(
                     output_file and Path(output_file).name in existing_before
                 )
-                self.db.update_job(
-                    job_id,
-                    status="done",
-                    progress=100.0,
-                    speed=None,
-                    eta=None,
-                    error=None,
-                    output_file=output_file,
-                    already_existed=already_existed,
-                    finished_at=utc_now(),
-                    title=title,
-                )
-                self.logger.info(
-                    "Job %s: done -> %s (already_existed=%s)",
-                    job_id,
-                    output_file,
-                    already_existed,
-                )
+                custom_filename = job.get("custom_filename")
+                rename_error: str | None = None
+                if custom_filename and output_file and not already_existed:
+                    try:
+                        renamed = self._apply_custom_filename(
+                            base=custom_filename,
+                            policy=job.get("conflict_policy") or "fail",
+                            source=Path(final_candidate),
+                            dest_dir=dest_dir,
+                        )
+                    except OSError as exc:
+                        self.logger.exception(
+                            "Job %s: failed to rename output to %s", job_id, custom_filename
+                        )
+                        rename_error = (
+                            f"Не удалось переименовать файл в «{custom_filename}». "
+                            f"Файл сохранён как «{output_file}»: {exc}"
+                        )
+                    else:
+                        if renamed is not None:
+                            final_candidate = str(renamed)
+                            output_file = self._relative_output(final_candidate)
+                            already_existed = False
+                if rename_error is not None:
+                    self.db.update_job(job_id, output_file=output_file)
+                    self._fail_job(job_id, rename_error)
+                    self.logger.warning("Job %s: %s", job_id, rename_error)
+                else:
+                    self.db.update_job(
+                        job_id,
+                        status="done",
+                        progress=100.0,
+                        speed=None,
+                        eta=None,
+                        error=None,
+                        output_file=output_file,
+                        already_existed=already_existed,
+                        finished_at=utc_now(),
+                        title=title,
+                    )
+                    self.logger.info(
+                        "Job %s: done -> %s (already_existed=%s)",
+                        job_id,
+                        output_file,
+                        already_existed,
+                    )
             else:
                 detail = extract_error_detail(list(lines))
                 if not detail:
@@ -650,6 +681,68 @@ class DownloadManager:
             self._reset_current(job_id)
 
     # -- helpers -----------------------------------------------------------
+    def _apply_custom_filename(
+        self,
+        *,
+        base: str,
+        policy: str,
+        source: Path,
+        dest_dir: Path,
+    ) -> Path | None:
+        """Move a freshly downloaded file to its optional user-provided name.
+
+        ``overwrite`` replaces conflicting files atomically; ``rename`` picks the
+        first free ``base-N`` suffix without overwriting anything. A ``fail``
+        policy that reaches this point (the file appeared after submit) falls
+        back to ``rename`` so the finished download is not lost.
+        """
+
+        try:
+            dest_resolved = dest_dir.resolve()
+            source_resolved = source.resolve(strict=True)
+        except OSError:
+            return None
+        if source_resolved.parent != dest_resolved or not source_resolved.is_file():
+            return None
+        extension = source_resolved.suffix
+        if policy == "overwrite":
+            target = dest_resolved / f"{base}{extension}"
+            if target != source_resolved:
+                os.replace(source_resolved, target)
+            return target
+
+        for attempt in range(1, 1001):
+            suffix = "" if attempt == 1 else f"-{attempt}"
+            target = dest_resolved / f"{base}{suffix}{extension}"
+            if target.exists() or target.is_symlink():
+                continue
+            try:
+                os.link(source_resolved, target)
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                if exc.errno not in (
+                    errno.EPERM,
+                    errno.EOPNOTSUPP,
+                    errno.ENOSYS,
+                    errno.EXDEV,
+                    errno.EMLINK,
+                ):
+                    raise
+                # Filesystems without hard links: best-effort no-overwrite rename.
+                if target.exists() or target.is_symlink():
+                    continue
+                os.rename(source_resolved, target)
+                return target
+            try:
+                os.unlink(source_resolved)
+            except OSError:
+                self.logger.warning(
+                    "Could not remove old output name %s after rename", source_resolved
+                )
+            return target
+        raise OSError(f"Не удалось подобрать свободное имя для «{base}».")
+
     def _fail_job(self, job_id: int, message: str) -> None:
         self.db.update_job(
             job_id,

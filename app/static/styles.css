@@ -985,10 +985,16 @@ button:disabled {
   flex: none;
 }
 
-.image-name-row {
-  display: flex;
-  flex-direction: column;
-  margin-top: 10px;
+.filename-row {
+  margin-top: 14px;
+}
+
+.filename-field {
+  max-width: 440px;
+}
+
+.filename-field .input {
+  width: 100%;
 }
 
 .url-input-wrap {
@@ -1096,6 +1102,7 @@ button:disabled {
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
+  min-height: 46px;
   padding: 10px 38px 10px 14px;
   border-radius: var(--radius-control);
   border: var(--border-width) solid var(--input-border);
@@ -2075,6 +2082,7 @@ div.queue-main {
 
 .input {
   width: 100%;
+  min-height: 46px;
   padding: 12px 14px;
   border: var(--border-width) solid var(--input-border);
   border-radius: var(--radius-control);
@@ -2844,6 +2852,10 @@ div.queue-main {
   .resolution-field {
     flex: 1 1 100%;
     min-width: 0;
+  }
+
+  .filename-field {
+    max-width: none;
   }
 
   .hint {

@@ -252,10 +252,13 @@ class Storage:
         data: bytes,
         base_name: str | None,
         extension: str,
+        overwrite: bool = False,
     ) -> tuple[str, str]:
         """Atomically save an image without overwriting existing files.
 
-        Returns (relative_output_path, filename).
+        When ``overwrite`` is true, an existing file with the target name is
+        replaced only after the new data has been fully written. Returns
+        (relative_output_path, filename).
         """
 
         normalized, dest = self.resolve_dir(rel)
@@ -269,6 +272,13 @@ class Storage:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
             os.chmod(temp_path, 0o644)
+
+            if overwrite:
+                filename = f"{base}.{extension}"
+                final = dest / filename
+                os.replace(temp_path, final)
+                temp_path = None
+                return self.join_rel(normalized, filename), filename
 
             for attempt in range(1, 1000):
                 suffix = "" if attempt == 1 else f"-{attempt}"
