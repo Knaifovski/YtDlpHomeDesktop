@@ -40,6 +40,7 @@
     <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v6m-3-3h6"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M4.2 7.5l2.1 1.2M17.7 15.3l2.1 1.2M4.2 16.5l2.1-1.2M17.7 8.7l2.1-1.2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-7.5v.01"/></symbol>
   </svg>
 
   <div class="app-shell" id="appShell">
@@ -105,7 +106,13 @@
             </div>
           </div>
           <div class="mode-block">
-            <span class="field-label" id="modeLabel">Формат</span>
+            <div class="field-head">
+              <span class="field-label" id="modeLabel">Формат</span>
+              <button type="button" class="hint-trigger" id="formatHintTrigger" aria-label="Подсказка о формате">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                <span class="hint-tooltip" id="formatHint" role="tooltip">Максимум качества; при равенстве — H.264/AAC (MP4).</span>
+              </button>
+            </div>
             <div class="segmented" role="radiogroup" aria-labelledby="modeLabel" id="modeToggle">
               <button type="button" class="segment" role="radio" aria-checked="true" data-mode="video" tabindex="0">
                 <svg class="icon" aria-hidden="true"><use href="#i-video"></use></svg><span>Видео</span>
@@ -136,14 +143,15 @@
               <svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
             </div>
           </div>
-          <p class="hint" id="formatHint">Берём максимально доступное качество; при равном разрешении — H.264/AAC в MP4.</p>
-        </div>
-
-        <div class="filename-row">
           <div class="filename-field" id="filenameField">
-            <label class="field-label" for="filenameInput">Имя файла</label>
+            <div class="field-head">
+              <label class="field-label" for="filenameInput">Имя файла</label>
+              <button type="button" class="hint-trigger" id="filenameHintTrigger" aria-label="Подсказка об имени файла">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                <span class="hint-tooltip" id="filenameHint" role="tooltip">Необязательно · без расширения · пусто — имя ролика</span>
+              </button>
+            </div>
             <input class="input" id="filenameInput" type="text" maxlength="120" autocomplete="off" placeholder="Например, отпуск" aria-describedby="filenameHint filenameError">
-            <p class="field-hint" id="filenameHint">Необязательно. Без расширения — оно подставится по формату видео. Пусто — сохраним с названием ролика.</p>
           </div>
         </div>
 

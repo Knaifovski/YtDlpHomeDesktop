@@ -343,6 +343,7 @@
     filenameField: $("#filenameField"),
     filenameInput: $("#filenameInput"),
     filenameHint: $("#filenameHint"),
+    filenameHintTrigger: $("#filenameHintTrigger"),
     filenameError: $("#filenameError"),
     formatHint: $("#formatHint"),
     locationsGrid: $("#locationsGrid"),
@@ -689,15 +690,15 @@
   const FILENAME_COPY = {
     video: {
       placeholder: "Например, отпуск",
-      hint: "Необязательно. Без расширения — оно подставится по формату видео. Пусто — сохраним с названием ролика.",
+      hint: "Необязательно · без расширения · пусто — имя ролика",
     },
     audio: {
       placeholder: "Например, отпуск",
-      hint: "Необязательно. Без расширения — файл получит расширение .mp3. Пусто — сохраним с названием ролика.",
+      hint: "Необязательно · без расширения · пусто — имя ролика",
     },
     image: {
       placeholder: "Например, screenshot",
-      hint: "Необязательно. Без расширения — оно добавится по формату. Пусто — автоимя.",
+      hint: "Необязательно · без расширения · пусто — автоимя",
     },
   };
 
@@ -705,7 +706,9 @@
     const copy = FILENAME_COPY[state.mode] || FILENAME_COPY.video;
     els.filenameInput.placeholder = copy.placeholder;
     els.filenameHint.textContent = copy.hint;
-    els.filenameField.hidden = state.mode === "image" && !state.stagedImage;
+    const hidden = state.mode === "image" && !state.stagedImage;
+    els.filenameField.hidden = hidden;
+    els.filenameHintTrigger.hidden = hidden;
   }
 
   function setMode(mode, { focus = false } = {}) {
@@ -725,14 +728,13 @@
     setError(els.filenameError, null);
     updateFilenameUi();
     if (mode === "audio") {
-      els.formatHint.textContent =
-        "Извлечём звук в MP3 192 кбит/с — разрешение для аудио не используется.";
+      els.formatHint.textContent = "Звук в MP3 192 кбит/с · разрешение не используется.";
     } else if (isImage) {
       els.formatHint.textContent =
-        "После вставки нажмите кнопку локации, чтобы сохранить картинку. PNG, JPEG, WebP, GIF до 50 МБ.";
+        "PNG, JPEG, WebP, GIF до 50 МБ · нажмите кнопку локации.";
     } else {
       els.formatHint.textContent =
-        "Берём максимально доступное качество; при равном разрешении — H.264/AAC в MP4.";
+        "Максимум качества; при равенстве — H.264/AAC (MP4).";
     }
     if (isImage) {
       setError(els.urlError, null);
