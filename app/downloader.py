@@ -131,8 +131,25 @@ _ERROR_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
         "Ссылка не поддерживается.",
     ),
     (
+        (
+            "failed to decrypt",
+            "could not copy chrome cookie database",
+            "unable to open the cookie database",
+            "failed to load cookies",
+            "cookies database",
+            "cookies from browser",
+            "dpapi",
+            "keyring",
+        ),
+        "Не удалось прочитать cookies из браузера. Проверьте браузер и профиль, закройте браузер или загрузите файл cookies.txt в настройках.",
+    ),
+    (
+        ("not a netscape", "netscape format"),
+        "Файл cookies повреждён или не в формате Netscape. Загрузите cookies.txt заново в настройках.",
+    ),
+    (
         ("sign in", "log in", "login required", "cookies", "age-restricted", "age restricted"),
-        "Похоже, сайт требует вход или подтверждение возраста (cookies в этой версии не поддерживаются).",
+        "Похоже, сайт требует вход или подтверждение возраста. Включите cookies в настройках приложения (из браузера или файл cookies.txt).",
     ),
     (
         ("permission denied", "errno 13", "unable to create directory"),
@@ -219,6 +236,10 @@ def build_ytdlp_args(
     ]
     if settings.ffmpeg_location:
         args.extend(["--ffmpeg-location", settings.ffmpeg_location])
+    if settings.cookies_from_browser:
+        args.extend(["--cookies-from-browser", settings.cookies_from_browser])
+    elif settings.cookies_file:
+        args.extend(["--cookies", str(settings.cookies_file)])
     if job["mode"] == "video":
         max_height = job.get("max_height")
         if max_height:

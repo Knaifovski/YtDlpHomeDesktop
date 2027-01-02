@@ -169,6 +169,36 @@ class DesktopBridge:
             return None
         return str(result)
 
+    def choose_file(self, current_path: str | None = None) -> str | None:
+        import webview
+
+        windows = getattr(webview, "windows", [])
+        if not windows:
+            return None
+        window = windows[0]
+        dialog_type = getattr(webview, "OPEN_DIALOG", None)
+        if dialog_type is None:
+            file_dialog = getattr(webview, "FileDialog", None)
+            dialog_type = getattr(file_dialog, "OPEN", None) if file_dialog else None
+        if dialog_type is None:
+            return None
+        kwargs: dict[str, object] = {}
+        if current_path:
+            candidate = Path(current_path).expanduser()
+            directory = candidate if candidate.is_dir() else candidate.parent
+            if directory.is_dir():
+                kwargs["directory"] = str(directory)
+        kwargs["file_types"] = ("Cookies (*.txt)", "All files (*.*)")
+        try:
+            result = window.create_file_dialog(dialog_type, **kwargs)
+        except TypeError:
+            result = window.create_file_dialog(dialog_type)
+        if isinstance(result, (list, tuple)):
+            result = result[0] if result else None
+        if not result:
+            return None
+        return str(result)
+
 
 def _show_fatal(message: str) -> None:
     print(f"{APP_NAME}: {message}", file=sys.stderr)
@@ -210,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         from app.main import app  # noqa: PLC0415
 
         app.state.desktop = context
+        context.apply_cookies(app.state.settings)
         port = find_free_port()
         server = LocalServer(app, port)
 

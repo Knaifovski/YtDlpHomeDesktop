@@ -321,6 +321,19 @@
     desktopAutostartRow: $("#desktopAutostartRow"),
     desktopAutostartToggle: $("#desktopAutostartToggle"),
     desktopAutostartHint: $("#desktopAutostartHint"),
+    desktopCookiesSection: $("#desktopCookiesSection"),
+    cookiesSourceNone: $("#cookiesSourceNone"),
+    cookiesSourceBrowser: $("#cookiesSourceBrowser"),
+    cookiesSourceFile: $("#cookiesSourceFile"),
+    cookieWarning: $("#cookieWarning"),
+    cookieBrowserPanel: $("#cookieBrowserPanel"),
+    cookieBrowserSelect: $("#cookieBrowserSelect"),
+    cookieProfileInput: $("#cookieProfileInput"),
+    cookieBrowserApplyBtn: $("#cookieBrowserApplyBtn"),
+    cookieFilePanel: $("#cookieFilePanel"),
+    cookieFileStatus: $("#cookieFileStatus"),
+    cookieFileChooseBtn: $("#cookieFileChooseBtn"),
+    cookieFileDeleteBtn: $("#cookieFileDeleteBtn"),
     desktopPrefsError: $("#desktopPrefsError"),
     desktopPrefsCloseBtn: $("#desktopPrefsCloseBtn"),
     desktopPrefsDoneBtn: $("#desktopPrefsDoneBtn"),
@@ -454,10 +467,18 @@
       defaultRoot: "",
       trayEnabled: true,
       autostart: { supported: false, enabled: false },
+      cookies: {
+        source: "none",
+        browser: "chrome",
+        profile: "",
+        fileExists: false,
+        fileSize: null,
+        fileUpdatedAt: null,
+      },
     },
     desktopSetup: { selectedPath: null, busy: false },
     desktopFolder: { selectedPath: null, busy: false },
-    desktopPrefs: { trayBusy: false, autostartBusy: false },
+    desktopPrefs: { trayBusy: false, autostartBusy: false, cookiesBusy: false, cookiePanel: null },
   };
 
   // ---------------------------------------------------------------------
@@ -636,7 +657,9 @@
     if (backdrop === els.desktopFolderModal && state.desktopFolder.busy) return;
     if (
       backdrop === els.desktopPrefsModal &&
-      (state.desktopPrefs.trayBusy || state.desktopPrefs.autostartBusy)
+      (state.desktopPrefs.trayBusy ||
+        state.desktopPrefs.autostartBusy ||
+        state.desktopPrefs.cookiesBusy)
     ) {
       return;
     }
@@ -1985,6 +2008,10 @@
   // ---------------------------------------------------------------------
   function applyDesktopState(data) {
     if (!data || !data.enabled) return;
+    const cookies = data.cookies || {};
+    const cookieSource = ["none", "browser", "file"].includes(cookies.source)
+      ? cookies.source
+      : "none";
     state.desktop = {
       enabled: true,
       configured: Boolean(data.configured),
@@ -1992,6 +2019,14 @@
       defaultRoot: data.default_root || state.desktop.defaultRoot,
       trayEnabled: data.tray_enabled !== false,
       autostart: data.autostart || state.desktop.autostart || { supported: false, enabled: false },
+      cookies: {
+        source: cookieSource,
+        browser: cookies.browser || "chrome",
+        profile: typeof cookies.profile === "string" ? cookies.profile : "",
+        fileExists: Boolean(cookies.file_exists),
+        fileSize: typeof cookies.file_size === "number" ? cookies.file_size : null,
+        fileUpdatedAt: cookies.file_updated_at || null,
+      },
     };
     if (els.desktopFolderBtn) els.desktopFolderBtn.hidden = false;
     if (els.desktopPrefsBtn) els.desktopPrefsBtn.hidden = false;
@@ -2035,6 +2070,16 @@
       throw new Error("Системный выбор папки доступен только в настольном приложении.");
     }
     const picked = await bridge.choose_folder(currentPath || "");
+    if (typeof picked !== "string" || !picked.trim()) return null;
+    return picked;
+  }
+
+  async function chooseNativeFile(currentPath = "") {
+    const bridge = await waitForPywebview();
+    if (!bridge || typeof bridge.choose_file !== "function") {
+      throw new Error("Системный выбор файла доступен только в настольном приложении.");
+    }
+    const picked = await bridge.choose_file(currentPath || "");
     if (typeof picked !== "string" || !picked.trim()) return null;
     return picked;
   }
@@ -2157,14 +2202,75 @@
         ? "Приложение запустится свёрнутым в трей."
         : "Доступно только в собранном приложении.";
     }
-    const busy = state.desktopPrefs.trayBusy || state.desktopPrefs.autostartBusy;
+    syncDesktopCookiesModal();
+    const busy =
+      state.desktopPrefs.trayBusy ||
+      state.desktopPrefs.autostartBusy ||
+      state.desktopPrefs.cookiesBusy;
     if (els.desktopPrefsCloseBtn) els.desktopPrefsCloseBtn.disabled = busy;
     if (els.desktopPrefsDoneBtn) els.desktopPrefsDoneBtn.disabled = busy;
   }
 
+  function syncDesktopCookiesModal() {
+    if (!els.desktopCookiesSection) return;
+    const cookies = state.desktop.cookies || {};
+    const savedSource = cookies.source || "none";
+    const displaySource = state.desktopPrefs.cookiePanel || savedSource;
+    if (els.cookiesSourceNone) els.cookiesSourceNone.checked = displaySource === "none";
+    if (els.cookiesSourceBrowser) els.cookiesSourceBrowser.checked = displaySource === "browser";
+    if (els.cookiesSourceFile) els.cookiesSourceFile.checked = displaySource === "file";
+    if (els.cookieBrowserSelect && cookies.browser) {
+      els.cookieBrowserSelect.value = cookies.browser;
+      if (!els.cookieBrowserSelect.value) els.cookieBrowserSelect.value = "chrome";
+    }
+    if (els.cookieWarning) els.cookieWarning.hidden = displaySource === "none";
+    if (els.cookieBrowserPanel) els.cookieBrowserPanel.hidden = displaySource !== "browser";
+    if (els.cookieFilePanel) els.cookieFilePanel.hidden = displaySource !== "file";
+    if (els.cookieFileStatus) {
+      if (cookies.fileExists) {
+        const parts = ["cookies.txt"];
+        if (cookies.fileSize != null) parts.push(formatBytes(cookies.fileSize));
+        if (cookies.fileUpdatedAt) {
+          parts.push(`обновлён ${formatDateTime(cookies.fileUpdatedAt)}`);
+        }
+        els.cookieFileStatus.textContent = parts.join(" · ");
+      } else {
+        els.cookieFileStatus.textContent = "Файл не загружен";
+      }
+    }
+    if (els.cookieFileDeleteBtn) els.cookieFileDeleteBtn.hidden = !cookies.fileExists;
+    const busy = state.desktopPrefs.cookiesBusy;
+    for (const radio of [
+      els.cookiesSourceNone,
+      els.cookiesSourceBrowser,
+      els.cookiesSourceFile,
+    ]) {
+      if (radio) radio.disabled = busy;
+    }
+    if (els.cookieBrowserSelect) {
+      els.cookieBrowserSelect.disabled = busy || displaySource !== "browser";
+    }
+    if (els.cookieProfileInput) {
+      els.cookieProfileInput.disabled = busy || displaySource !== "browser";
+    }
+    if (els.cookieBrowserApplyBtn) {
+      els.cookieBrowserApplyBtn.disabled = busy || displaySource !== "browser";
+    }
+    if (els.cookieFileChooseBtn) els.cookieFileChooseBtn.disabled = busy;
+    if (els.cookieFileDeleteBtn) els.cookieFileDeleteBtn.disabled = busy;
+  }
+
   function openDesktopPrefsModal() {
     if (!state.desktop.enabled) return;
-    state.desktopPrefs = { trayBusy: false, autostartBusy: false };
+    state.desktopPrefs = {
+      trayBusy: false,
+      autostartBusy: false,
+      cookiesBusy: false,
+      cookiePanel: null,
+    };
+    if (els.cookieProfileInput) {
+      els.cookieProfileInput.value = state.desktop.cookies.profile || "";
+    }
     setError(els.desktopPrefsError, null);
     syncDesktopPrefsModal();
     openModal(els.desktopPrefsModal, els.desktopTrayToggle);
@@ -2217,6 +2323,108 @@
       state.desktopPrefs.autostartBusy = false;
       syncDesktopPrefsModal();
       setError(els.desktopPrefsError, error.message || "Не удалось сохранить настройку.");
+    }
+  }
+
+  async function updateDesktopCookies({ source, browser, profile }) {
+    if (!els.desktopCookiesSection || state.desktopPrefs.cookiesBusy) return;
+    state.desktopPrefs.cookiesBusy = true;
+    setError(els.desktopPrefsError, null);
+    try {
+      const body = { source };
+      if (browser !== undefined) body.browser = browser;
+      if (profile !== undefined) body.profile = profile;
+      const data = await api("/api/desktop/cookies", { method: "PUT", body });
+      applyDesktopState(data);
+      state.desktopPrefs.cookiePanel = null;
+      const messages = {
+        none: "Cookies отключены.",
+        browser: "Cookies: чтение из браузера включено.",
+        file: "Cookies: используется файл cookies.txt.",
+      };
+      showToast(messages[source] || "Настройки cookies сохранены.", "success");
+    } catch (error) {
+      setError(
+        els.desktopPrefsError,
+        error.message || "Не удалось сохранить настройки cookies."
+      );
+    } finally {
+      state.desktopPrefs.cookiesBusy = false;
+      syncDesktopPrefsModal();
+    }
+  }
+
+  function handleCookiesSourceChange(source) {
+    if (state.desktopPrefs.cookiesBusy) return;
+    if (source === "file" && !state.desktop.cookies.fileExists) {
+      state.desktopPrefs.cookiePanel = "file";
+      setError(els.desktopPrefsError, null);
+      syncDesktopPrefsModal();
+      return;
+    }
+    const browser = els.cookieBrowserSelect ? els.cookieBrowserSelect.value : undefined;
+    const profile = els.cookieProfileInput ? els.cookieProfileInput.value : undefined;
+    state.desktopPrefs.cookiePanel = null;
+    updateDesktopCookies({ source, browser, profile });
+  }
+
+  function applyCookieBrowserSettings() {
+    if (state.desktopPrefs.cookiesBusy) return;
+    updateDesktopCookies({
+      source: "browser",
+      browser: els.cookieBrowserSelect ? els.cookieBrowserSelect.value : undefined,
+      profile: els.cookieProfileInput ? els.cookieProfileInput.value : undefined,
+    });
+  }
+
+  async function chooseCookieFile() {
+    if (state.desktopPrefs.cookiesBusy) return;
+    setError(els.desktopPrefsError, null);
+    let picked;
+    try {
+      picked = await chooseNativeFile("");
+    } catch (error) {
+      setError(els.desktopPrefsError, error.message || "Не удалось открыть выбор файла.");
+      return;
+    }
+    if (!picked) return;
+    state.desktopPrefs.cookiesBusy = true;
+    try {
+      const data = await api("/api/desktop/cookies/file", {
+        method: "POST",
+        body: { path: picked },
+      });
+      applyDesktopState(data);
+      state.desktopPrefs.cookiePanel = null;
+      showToast("Файл cookies.txt загружен.", "success");
+    } catch (error) {
+      setError(
+        els.desktopPrefsError,
+        error.message || "Не удалось загрузить файл cookies.txt."
+      );
+    } finally {
+      state.desktopPrefs.cookiesBusy = false;
+      syncDesktopPrefsModal();
+    }
+  }
+
+  async function deleteCookieFile() {
+    if (state.desktopPrefs.cookiesBusy) return;
+    state.desktopPrefs.cookiesBusy = true;
+    setError(els.desktopPrefsError, null);
+    try {
+      const data = await api("/api/desktop/cookies/file", { method: "DELETE" });
+      applyDesktopState(data);
+      state.desktopPrefs.cookiePanel = null;
+      showToast("Файл cookies.txt удалён.", "success");
+    } catch (error) {
+      setError(
+        els.desktopPrefsError,
+        error.message || "Не удалось удалить файл cookies.txt."
+      );
+    } finally {
+      state.desktopPrefs.cookiesBusy = false;
+      syncDesktopPrefsModal();
     }
   }
 
@@ -2401,7 +2609,7 @@
     els.desktopFolderCancelBtn.addEventListener("click", () => tryCloseModal(els.desktopFolderModal));
     els.desktopFolderCloseBtn.addEventListener("click", () => tryCloseModal(els.desktopFolderModal));
 
-    // Desktop preferences: tray and autostart
+    // Desktop preferences: tray, autostart and cookies
     els.desktopPrefsBtn.addEventListener("click", openDesktopPrefsModal);
     els.desktopTrayToggle.addEventListener("change", () => {
       updateDesktopTray(els.desktopTrayToggle.checked);
@@ -2409,6 +2617,43 @@
     els.desktopAutostartToggle.addEventListener("change", () => {
       updateDesktopAutostart(els.desktopAutostartToggle.checked);
     });
+    for (const [input, source] of [
+      [els.cookiesSourceNone, "none"],
+      [els.cookiesSourceBrowser, "browser"],
+      [els.cookiesSourceFile, "file"],
+    ]) {
+      if (input) {
+        input.addEventListener("change", () => {
+          if (input.checked) handleCookiesSourceChange(source);
+        });
+      }
+    }
+    if (els.cookieBrowserSelect) {
+      els.cookieBrowserSelect.addEventListener("change", () => {
+        if (state.desktopPrefs.cookiesBusy) return;
+        updateDesktopCookies({
+          source: "browser",
+          browser: els.cookieBrowserSelect.value,
+          profile: els.cookieProfileInput ? els.cookieProfileInput.value : undefined,
+        });
+      });
+    }
+    if (els.cookieBrowserApplyBtn) {
+      els.cookieBrowserApplyBtn.addEventListener("click", applyCookieBrowserSettings);
+    }
+    if (els.cookieProfileInput) {
+      els.cookieProfileInput.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        applyCookieBrowserSettings();
+      });
+    }
+    if (els.cookieFileChooseBtn) {
+      els.cookieFileChooseBtn.addEventListener("click", chooseCookieFile);
+    }
+    if (els.cookieFileDeleteBtn) {
+      els.cookieFileDeleteBtn.addEventListener("click", deleteCookieFile);
+    }
     els.desktopPrefsDoneBtn.addEventListener("click", () => tryCloseModal(els.desktopPrefsModal));
     els.desktopPrefsCloseBtn.addEventListener("click", () => tryCloseModal(els.desktopPrefsModal));
   }

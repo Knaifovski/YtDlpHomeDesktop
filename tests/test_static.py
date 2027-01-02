@@ -125,6 +125,15 @@ def test_required_ui_copy_and_controls_exist() -> None:
         'id="desktopTrayToggle"',
         'id="desktopAutostartToggle"',
         'id="desktopAutostartHint"',
+        'id="desktopCookiesSection"',
+        'id="cookieWarning"',
+        'id="cookiesSourceNone"',
+        'id="cookiesSourceBrowser"',
+        'id="cookiesSourceFile"',
+        'id="cookieBrowserSelect"',
+        'id="cookieProfileInput"',
+        'id="cookieFileChooseBtn"',
+        'id="cookieFileDeleteBtn"',
     ]:
         assert needle in html, needle
     for needle in [
@@ -148,6 +157,10 @@ def test_required_ui_copy_and_controls_exist() -> None:
         "Запускать при входе в систему",
         "Приложение запустится свёрнутым в трей.",
         "Доступно только в собранном приложении.",
+        "Cookies для сайтов",
+        "Cookies дают доступ к сессии аккаунта",
+        "Файл cookies.txt",
+        "Из браузера",
     ]:
         assert needle in (html + js), needle
     assert 'id="activeList"' not in html

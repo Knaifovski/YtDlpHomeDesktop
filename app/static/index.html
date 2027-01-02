@@ -394,6 +394,63 @@
           </span>
           <input type="checkbox" class="switch-input" id="desktopAutostartToggle" role="switch" aria-label="Запускать при входе в систему">
         </label>
+        <div class="pref-section" id="desktopCookiesSection">
+          <div class="pref-section-head">
+            <span class="pref-title">Cookies для сайтов</span>
+            <span class="field-hint">Нужны для видео и аудио, когда сайт требует вход или подтверждение возраста. Картинки cookies не используют.</span>
+          </div>
+          <p class="cookie-warning" id="cookieWarning" hidden>Cookies дают доступ к сессии аккаунта. Лучше использовать отдельный аккаунт; файл хранится локально без шифрования.</p>
+          <div class="cookie-options" role="radiogroup" aria-label="Источник cookies">
+            <label class="cookie-option">
+              <input type="radio" name="cookiesSource" value="none" id="cookiesSourceNone">
+              <span>Не использовать</span>
+            </label>
+            <label class="cookie-option">
+              <input type="radio" name="cookiesSource" value="browser" id="cookiesSourceBrowser">
+              <span>Из браузера</span>
+            </label>
+            <label class="cookie-option">
+              <input type="radio" name="cookiesSource" value="file" id="cookiesSourceFile">
+              <span>Файл cookies.txt</span>
+            </label>
+          </div>
+          <div class="cookie-panel" id="cookieBrowserPanel" hidden>
+            <div class="cookie-fields">
+              <div class="cookie-field">
+                <label class="field-label" for="cookieBrowserSelect">Браузер</label>
+                <div class="select-wrap">
+                  <select class="select" id="cookieBrowserSelect">
+                    <option value="chrome">Chrome</option>
+                    <option value="chromium">Chromium</option>
+                    <option value="brave">Brave</option>
+                    <option value="edge">Edge</option>
+                    <option value="firefox">Firefox</option>
+                    <option value="safari">Safari</option>
+                    <option value="opera">Opera</option>
+                    <option value="vivaldi">Vivaldi</option>
+                  </select>
+                  <svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                </div>
+              </div>
+              <div class="cookie-field">
+                <label class="field-label" for="cookieProfileInput">Профиль</label>
+                <input class="input" id="cookieProfileInput" type="text" maxlength="120" autocomplete="off" placeholder="Default — необязательно">
+              </div>
+            </div>
+            <div class="cookie-actions">
+              <button type="button" class="btn btn-small" id="cookieBrowserApplyBtn">Применить</button>
+            </div>
+            <p class="field-hint">Читает cookies напрямую из браузера. Может понадобиться закрыть браузер или разрешить доступ к связке ключей; если не получится — используйте файл cookies.txt.</p>
+          </div>
+          <div class="cookie-panel" id="cookieFilePanel" hidden>
+            <span class="cookie-file-status" id="cookieFileStatus">Файл не загружен</span>
+            <div class="cookie-actions">
+              <button type="button" class="btn btn-small" id="cookieFileChooseBtn">Выбрать файл…</button>
+              <button type="button" class="btn btn-small btn-ghost" id="cookieFileDeleteBtn" hidden>Удалить</button>
+            </div>
+            <p class="field-hint">Формат Netscape (например, экспорт расширением «Get cookies.txt LOCALLY»). Файл копируется в папку данных приложения.</p>
+          </div>
+        </div>
         <p class="field-error" id="desktopPrefsError" role="alert" hidden></p>
       </div>
       <div class="modal-foot">

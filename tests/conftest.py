@@ -22,7 +22,7 @@ home = None
 temp = None
 url = ""
 i = 0
-VALUE_OPTIONS = {"-o", "-f", "-S", "--audio-format", "--audio-quality", "--progress-template", "--print", "-P"}
+VALUE_OPTIONS = {"-o", "-f", "-S", "--audio-format", "--audio-quality", "--progress-template", "--print", "-P", "--cookies", "--cookies-from-browser"}
 while i < len(args):
     arg = args[i]
     if arg == "--paths" and i + 1 < len(args):

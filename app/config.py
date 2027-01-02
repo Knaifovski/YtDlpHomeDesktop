@@ -32,6 +32,8 @@ class Settings:
     cleanup_interval_seconds: float = DEFAULT_CLEANUP_INTERVAL_SECONDS
     progress_update_interval: float = 0.35
     max_image_bytes: int = MAX_IMAGE_BYTES
+    cookies_from_browser: str | None = None
+    cookies_file: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -40,10 +42,16 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         ffmpeg_location = (os.getenv("FFMPEG_LOCATION") or "").strip() or None
+        cookies_from_browser = (
+            os.getenv("YTDLP_COOKIES_FROM_BROWSER") or ""
+        ).strip() or None
+        cookies_file_raw = (os.getenv("YTDLP_COOKIES_FILE") or "").strip()
         return cls(
             downloads_dir=Path(os.getenv("DOWNLOADS_DIR", "/downloads")),
             data_dir=Path(os.getenv("DATA_DIR", "/data")),
             audio_quality=os.getenv("AUDIO_QUALITY", "192K") or "192K",
             ytdlp_bin=(os.getenv("YTDLP_BIN") or "").strip() or "yt-dlp",
             ffmpeg_location=ffmpeg_location,
+            cookies_from_browser=cookies_from_browser,
+            cookies_file=Path(cookies_file_raw) if cookies_file_raw else None,
         )

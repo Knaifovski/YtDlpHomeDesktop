@@ -6,9 +6,12 @@ from fastapi import APIRouter, HTTPException, Request
 
 from desktop import autostart
 
+from ..cookies import CookiesError, read_cookie_file
 from ..desktop import DesktopContext, DesktopError
 from ..schemas import (
     DesktopAutostartUpdate,
+    DesktopCookiesFileImport,
+    DesktopCookiesUpdate,
     DesktopRootUpdate,
     DesktopTrayUpdate,
 )
@@ -84,5 +87,45 @@ def desktop_set_autostart(payload: DesktopAutostartUpdate, request: Request) -> 
         else:
             autostart.disable()
     except autostart.AutostartError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _payload(context)
+
+
+@router.put("/cookies")
+def desktop_set_cookies(payload: DesktopCookiesUpdate, request: Request) -> dict:
+    context = _context(request)
+    try:
+        context.set_cookies(
+            payload.source,
+            payload.browser,
+            payload.profile,
+            settings=request.app.state.settings,
+        )
+    except DesktopError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _payload(context)
+
+
+@router.post("/cookies/file")
+def desktop_import_cookies_file(
+    payload: DesktopCookiesFileImport, request: Request
+) -> dict:
+    context = _context(request)
+    try:
+        data = read_cookie_file(payload.path)
+        context.import_cookies_file(data, settings=request.app.state.settings)
+    except CookiesError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except DesktopError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _payload(context)
+
+
+@router.delete("/cookies/file")
+def desktop_delete_cookies_file(request: Request) -> dict:
+    context = _context(request)
+    try:
+        context.delete_cookies_file(settings=request.app.state.settings)
+    except DesktopError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return _payload(context)

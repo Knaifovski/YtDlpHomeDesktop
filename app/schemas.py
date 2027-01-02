@@ -171,6 +171,16 @@ class DesktopAutostartUpdate(BaseModel):
     enabled: bool
 
 
+class DesktopCookiesUpdate(BaseModel):
+    source: str
+    browser: str | None = None
+    profile: str | None = None
+
+
+class DesktopCookiesFileImport(BaseModel):
+    path: str
+
+
 class ImageCreate(BaseModel):
     location_id: int
     data_base64: str

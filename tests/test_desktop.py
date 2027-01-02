@@ -41,17 +41,25 @@ def test_settings_from_env_reads_binary_overrides(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("YTDLP_BIN", "/opt/vendor/yt-dlp")
     monkeypatch.setenv("FFMPEG_LOCATION", "/opt/vendor")
+    monkeypatch.setenv("YTDLP_COOKIES_FILE", str(tmp_path / "cookies.txt"))
+    monkeypatch.setenv("YTDLP_COOKIES_FROM_BROWSER", "chrome:Default")
     settings = Settings.from_env()
     assert settings.downloads_dir == tmp_path / "dl"
     assert settings.data_dir == tmp_path / "data"
     assert settings.ytdlp_bin == "/opt/vendor/yt-dlp"
     assert settings.ffmpeg_location == "/opt/vendor"
+    assert settings.cookies_file == tmp_path / "cookies.txt"
+    assert settings.cookies_from_browser == "chrome:Default"
 
     monkeypatch.setenv("YTDLP_BIN", "  ")
     monkeypatch.setenv("FFMPEG_LOCATION", "")
+    monkeypatch.setenv("YTDLP_COOKIES_FILE", "")
+    monkeypatch.setenv("YTDLP_COOKIES_FROM_BROWSER", "  ")
     settings = Settings.from_env()
     assert settings.ytdlp_bin == "yt-dlp"
     assert settings.ffmpeg_location is None
+    assert settings.cookies_file is None
+    assert settings.cookies_from_browser is None
 
 
 def test_app_data_dir_per_platform(tmp_path):
@@ -91,6 +99,9 @@ def test_desktop_endpoints_disabled_in_server_mode(client):
     assert client.post("/api/desktop/complete").status_code == 404
     assert client.put("/api/desktop/tray", json={"enabled": False}).status_code == 404
     assert client.put("/api/desktop/autostart", json={"enabled": True}).status_code == 404
+    assert client.put("/api/desktop/cookies", json={"source": "none"}).status_code == 404
+    assert client.post("/api/desktop/cookies/file", json={"path": "/tmp/x"}).status_code == 404
+    assert client.delete("/api/desktop/cookies/file").status_code == 404
 
 
 def test_desktop_context_tray_setting_persists(tmp_path):
@@ -420,6 +431,157 @@ def test_desktop_set_root_validates_path(env, tmp_path):
 
         assert application.state.storage.root_resolved() == before
         assert client.get("/api/desktop").json()["configured"] is True
+
+
+COOKIE_FILE_CONTENT = (
+    "# Netscape HTTP Cookie File\n"
+    "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsecret-value\n"
+)
+
+
+def test_desktop_cookies_settings_and_import(env, tmp_path):
+    application, context = make_desktop_app(tmp_path, env)
+    settings = application.state.settings
+    with TestClient(application) as client:
+        initial = client.get("/api/desktop").json()["cookies"]
+        assert initial["source"] == "none"
+        assert initial["browser"] == "chrome"
+        assert initial["profile"] == ""
+        assert initial["file_exists"] is False
+        assert settings.cookies_from_browser is None
+        assert settings.cookies_file is None
+
+        browser = client.put(
+            "/api/desktop/cookies",
+            json={"source": "browser", "browser": "chrome", "profile": "Profile 1"},
+        )
+        assert browser.status_code == 200, browser.text
+        cookies = browser.json()["cookies"]
+        assert cookies["source"] == "browser"
+        assert cookies["browser"] == "chrome"
+        assert cookies["profile"] == "Profile 1"
+        assert settings.cookies_from_browser == "chrome:Profile 1"
+        assert settings.cookies_file is None
+
+        no_profile = client.put(
+            "/api/desktop/cookies",
+            json={"source": "browser", "browser": "firefox", "profile": ""},
+        )
+        assert no_profile.status_code == 200
+        assert no_profile.json()["cookies"]["profile"] == ""
+        assert settings.cookies_from_browser == "firefox"
+
+        bad_browser = client.put(
+            "/api/desktop/cookies", json={"source": "browser", "browser": "netscape"}
+        )
+        assert bad_browser.status_code == 400
+        bad_profile = client.put(
+            "/api/desktop/cookies",
+            json={"source": "browser", "browser": "chrome", "profile": "a:b"},
+        )
+        assert bad_profile.status_code == 400
+        bad_source = client.put("/api/desktop/cookies", json={"source": "other"})
+        assert bad_source.status_code == 400
+
+        missing_file_mode = client.put("/api/desktop/cookies", json={"source": "file"})
+        assert missing_file_mode.status_code == 400
+        assert "Сначала загрузите файл" in missing_file_mode.json()["detail"]
+
+        source_file = tmp_path / "exported-cookies.txt"
+        source_file.write_text(COOKIE_FILE_CONTENT, encoding="utf-8")
+        imported = client.post(
+            "/api/desktop/cookies/file", json={"path": str(source_file)}
+        )
+        assert imported.status_code == 200, imported.text
+        cookies = imported.json()["cookies"]
+        assert cookies["source"] == "file"
+        assert cookies["file_exists"] is True
+        assert cookies["file_size"] == len(COOKIE_FILE_CONTENT.encode("utf-8"))
+        assert cookies["file_updated_at"]
+        stored = context.cookies_file_path
+        assert stored.is_file()
+        assert stored.read_text(encoding="utf-8") == COOKIE_FILE_CONTENT
+        assert stored.stat().st_mode & 0o777 == 0o600
+        assert settings.cookies_file == stored
+        assert settings.cookies_from_browser is None
+        assert context.state()["cookies"]["source"] == "file"
+
+        disabled = client.put("/api/desktop/cookies", json={"source": "none"})
+        assert disabled.status_code == 200
+        assert disabled.json()["cookies"]["source"] == "none"
+        assert settings.cookies_file is None
+        assert settings.cookies_from_browser is None
+
+        invalid_file = tmp_path / "not-cookies.txt"
+        invalid_file.write_text("hello world", encoding="utf-8")
+        rejected = client.post(
+            "/api/desktop/cookies/file", json={"path": str(invalid_file)}
+        )
+        assert rejected.status_code == 400
+        assert "cookies.txt" in rejected.json()["detail"]
+        empty_file = tmp_path / "empty.txt"
+        empty_file.write_text("", encoding="utf-8")
+        assert (
+            client.post("/api/desktop/cookies/file", json={"path": str(empty_file)}).status_code
+            == 400
+        )
+        relative = client.post(
+            "/api/desktop/cookies/file", json={"path": "relative-cookies.txt"}
+        )
+        assert relative.status_code == 400
+        missing = client.post(
+            "/api/desktop/cookies/file", json={"path": str(tmp_path / "nope.txt")}
+        )
+        assert missing.status_code == 400
+        assert stored.stat().st_mode & 0o777 == 0o600
+
+        removed = client.delete("/api/desktop/cookies/file")
+        assert removed.status_code == 200
+        assert removed.json()["cookies"]["file_exists"] is False
+        assert removed.json()["cookies"]["source"] == "none"
+        assert not stored.exists()
+        assert settings.cookies_file is None
+
+    reloaded = DesktopContext(context.config_path, tmp_path / "default-downloads")
+    assert reloaded.state()["cookies"]["source"] == "none"
+    assert reloaded.state()["cookies"]["browser"] == "firefox"
+    assert reloaded.state()["cookies"]["profile"] == ""
+
+
+def test_desktop_cookies_config_loads_and_applies_on_startup(env, tmp_path):
+    config_dir = tmp_path / "appdata"
+    config_dir.mkdir(parents=True)
+    config_path = config_dir / CONFIG_FILENAME
+    config_path.write_text(
+        '{"cookies_source": "browser", "cookies_browser": "firefox", '
+        '"cookies_profile": "Work"}',
+        encoding="utf-8",
+    )
+    context = DesktopContext(config_path, tmp_path / "default-downloads")
+    settings = Settings(
+        downloads_dir=context.downloads_root,
+        data_dir=env.data_dir,
+        ytdlp_bin=env.settings.ytdlp_bin,
+    )
+    context.apply_cookies(settings)
+    assert settings.cookies_from_browser == "firefox:Work"
+    assert settings.cookies_file is None
+
+    context.cookies_file_path.write_text(COOKIE_FILE_CONTENT, encoding="utf-8")
+    context.set_cookies("file", settings=settings)
+    assert settings.cookies_file == context.cookies_file_path
+    assert settings.cookies_from_browser is None
+
+    # Config values with invalid browser/profile fall back to safe defaults.
+    config_path.write_text(
+        '{"cookies_source": "browser", "cookies_browser": "bad", "cookies_profile": "a:b"}',
+        encoding="utf-8",
+    )
+    fallback = DesktopContext(config_path, tmp_path / "default-downloads")
+    state = fallback.state()["cookies"]
+    assert state["browser"] == "chrome"
+    assert state["profile"] == ""
+    assert state["source"] == "browser"
 
 
 def test_launcher_prepare_environment(env, tmp_path, monkeypatch):

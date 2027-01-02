@@ -82,6 +82,36 @@ def test_build_args_ffmpeg_location():
     assert args[0] == "yt-dlp"
 
 
+def test_build_args_cookies_from_browser():
+    args = build_ytdlp_args(
+        Settings(cookies_from_browser="chrome:Profile 1"),
+        make_job(),
+        Path("/d"),
+        Path("/t"),
+    )
+    index = args.index("--cookies-from-browser")
+    assert args[index + 1] == "chrome:Profile 1"
+    assert "--cookies" not in args
+
+
+def test_build_args_cookies_file():
+    args = build_ytdlp_args(
+        Settings(cookies_file=Path("/data/cookies.txt")),
+        make_job(),
+        Path("/d"),
+        Path("/t"),
+    )
+    index = args.index("--cookies")
+    assert args[index + 1] == "/data/cookies.txt"
+    assert "--cookies-from-browser" not in args
+
+
+def test_build_args_without_cookies_has_no_cookie_flags():
+    args = build_ytdlp_args(Settings(), make_job(), Path("/d"), Path("/t"))
+    assert "--cookies" not in args
+    assert "--cookies-from-browser" not in args
+
+
 def test_marker_templates_present():
     args = build_ytdlp_args(Settings(), make_job(), Path("/d"), Path("/t"))
     progress_templates = [args[i + 1] for i, arg in enumerate(args) if arg == "--progress-template"]
@@ -149,6 +179,16 @@ def test_extract_error_detail_hints():
     assert "Видео недоступно" in extract_error_detail(
         ["ERROR: [youtube] xyz: Video unavailable"]
     )
+    cookie_error = extract_error_detail(
+        ["ERROR: Failed to decrypt with DPAPI. See https://github.com/yt-dlp/yt-dlp/issues/10927"]
+    )
+    assert "Не удалось прочитать cookies из браузера" in cookie_error
+    bad_cookie_file = extract_error_detail(
+        ["ERROR: 'cookies.txt' does not look like a Netscape format cookies file"]
+    )
+    assert "не в формате Netscape" in bad_cookie_file
+    sign_in = extract_error_detail(["ERROR: [youtube] Sign in to confirm your age"])
+    assert "Включите cookies" in sign_in
     generic = extract_error_detail(["WARNING: something", "ERROR: Something else broke"])
     assert generic == "ERROR: Something else broke"
     assert extract_error_detail([MARK_PROGRESS + "downloading|1|2|NA|NA|NA|T"]) is None
